@@ -1,0 +1,22 @@
+# Developer Insight Engine - Requirements
+
+# FastAPI Framework
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+
+# Configuration Management
+python-dotenv==1.0.1
+pydantic==2.10.3
+pydantic-settings==2.6.0
+
+# LangChain & LLM
+langchain==0.3.7
+langchain-groq==0.2.1
+groq==0.11.0
+
+# JIRA Integration
+atlassian-python-api==3.41.14
+requests==2.32.3
+
+# Utilities
+python-multipart==0.0.17

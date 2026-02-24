@@ -1,0 +1,111 @@
+{
+  "description": "Sample JIRA tickets for testing ReqClarify Agent - Developer Insight Engine",
+  "project": "MTECHPROJ",
+  "tickets": [
+    {
+      "summary": "Implement User Authentication System",
+      "description": "Create a user authentication system for the application. Users should be able to login and logout. Need to support multiple authentication methods.",
+      "issue_type": "Task",
+      "priority": "High",
+      "labels": ["backend", "security", "auth"]
+    },
+    {
+      "summary": "Build Dashboard Analytics Feature",
+      "description": "Add analytics dashboard to show user activity and system metrics. Should display charts and graphs.",
+      "issue_type": "Task",
+      "priority": "High",
+      "labels": ["frontend", "analytics", "dashboard"]
+    },
+    {
+      "summary": "Create API Rate Limiting",
+      "description": "Implement rate limiting for all API endpoints to prevent abuse.",
+      "issue_type": "Task",
+      "priority": "Medium",
+      "labels": ["backend", "security", "api"]
+    },
+    {
+      "summary": "Add Email Notification Service",
+      "description": "Set up email notifications for user actions. Users should receive emails for important events.",
+      "issue_type": "Task",
+      "priority": "Medium",
+      "labels": ["backend", "notifications", "email"]
+    },
+    {
+      "summary": "Implement File Upload Feature",
+      "description": "Allow users to upload files to the system. Support multiple file types.",
+      "issue_type": "Task",
+      "priority": "Medium",
+      "labels": ["backend", "frontend", "storage"]
+    },
+    {
+      "summary": "Build Search Functionality",
+      "description": "Add search capability across all entities in the application. Should be fast and accurate.",
+      "issue_type": "Task",
+      "priority": "High",
+      "labels": ["backend", "search", "performance"]
+    },
+    {
+      "summary": "Create User Profile Management",
+      "description": "Users should be able to view and edit their profile information. Include profile picture upload.",
+      "issue_type": "Task",
+      "priority": "Low",
+      "labels": ["frontend", "user-management"]
+    },
+    {
+      "summary": "Implement Audit Logging",
+      "description": "Log all user actions and system events for compliance and debugging purposes.",
+      "issue_type": "Task",
+      "priority": "Medium",
+      "labels": ["backend", "logging", "compliance"]
+    },
+    {
+      "summary": "Add Two-Factor Authentication",
+      "description": "Implement 2FA for enhanced security. Support authenticator apps and SMS.",
+      "issue_type": "Task",
+      "priority": "High",
+      "labels": ["backend", "security", "auth"]
+    },
+    {
+      "summary": "Build Reporting Module",
+      "description": "Create reports for business metrics. Export to PDF and Excel formats.",
+      "issue_type": "Task",
+      "priority": "Medium",
+      "labels": ["backend", "frontend", "reporting"]
+    },
+    {
+      "summary": "Implement Caching Layer",
+      "description": "Add caching to improve application performance. Use Redis.",
+      "issue_type": "Task",
+      "priority": "Medium",
+      "labels": ["backend", "performance", "caching"]
+    },
+    {
+      "summary": "Create Data Export Feature",
+      "description": "Allow users to export their data. Support multiple formats.",
+      "issue_type": "Task",
+      "priority": "Low",
+      "labels": ["backend", "data"]
+    },
+    {
+      "summary": "Fix Login Page UI Issues",
+      "description": "The login page has alignment issues on mobile devices. Buttons are not properly styled.",
+      "issue_type": "Task",
+      "priority": "High",
+      "labels": ["frontend", "ui", "mobile"]
+    },
+    {
+      "summary": "Optimize Database Queries",
+      "description": "Some database queries are slow. Need to optimize for better performance.",
+      "issue_type": "Task",
+      "priority": "High",
+      "labels": ["backend", "database", "performance"]
+    },
+    {
+      "summary": "Implement Webhook System",
+      "description": "Create webhook integration for third-party services. Users should be able to configure webhooks.",
+      "issue_type": "Task",
+      "priority": "Medium",
+      "labels": ["backend", "integration", "webhooks"]
+    }
+  ]
+}
