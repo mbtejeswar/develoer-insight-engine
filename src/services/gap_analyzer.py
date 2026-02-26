@@ -6,8 +6,8 @@ Orchestrates the requirement gap analysis process
 from typing import Dict, Any, Optional
 from datetime import datetime
 
-from jira.client import get_jira_client
-from jira.models import JiraIssue
+from jira_integration.client import get_jira_client
+from jira_integration.models import JiraIssue
 from agent.llm import get_llm
 from agent.prompts import Prompts
 from utils.logger import get_logger

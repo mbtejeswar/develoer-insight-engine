@@ -1,8 +1,10 @@
-# Developer Insight Engine - Requirements
+# Developer Insight Engine - Production Requirements
+# Optimized for Render.com deployment
 
-# FastAPI Framework
+# Web Framework
 fastapi==0.115.0
 uvicorn[standard]==0.32.0
+python-multipart==0.0.17
 
 # Configuration Management
 python-dotenv==1.0.1
@@ -18,5 +20,22 @@ groq==0.11.0
 atlassian-python-api==3.41.14
 requests==2.32.3
 
+# Vector Database & Retrieval
+chromadb==0.4.18
+sentence-transformers==2.2.2
+rank-bm25==0.2.2
+
+# Graph Neural Networks
+torch==2.1.0
+torch-geometric==2.4.0
+torch-scatter==2.1.0
+torch-sparse==0.6.0
+
+# Data Processing
+numpy==1.24.0
+pandas==2.0.0
+networkx==3.2.0
+
 # Utilities
-python-multipart==0.0.17
+httpx==0.25.0
+aiofiles==23.2.0

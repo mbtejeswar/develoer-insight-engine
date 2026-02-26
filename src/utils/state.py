@@ -199,8 +199,9 @@ class StateTracker:
         Returns:
             True if issue was already processed, False otherwise
         """
-        if issue_key in self.state:
-            entry = self.state[issue_key]
+        tickets = self.state.get('tickets', {})
+        if issue_key in tickets:
+            entry = tickets[issue_key]
             status = entry.get('status', 'unknown')
             logger.debug(f"Issue {issue_key} already processed (status: {status})")
             return True
@@ -223,12 +224,19 @@ class StateTracker:
         timestamp = time.time()
         iso_timestamp = datetime.fromtimestamp(timestamp).isoformat()
 
-        self.state[issue_key] = {
+        # Ensure tickets sub-dictionary exists
+        if 'tickets' not in self.state:
+            self.state['tickets'] = {}
+
+        self.state['tickets'][issue_key] = {
             'status': status,
             'processed_at': timestamp,
             'iso_timestamp': iso_timestamp,
             'metadata': metadata or {}
         }
+
+        # Update total count
+        self.state['total'] = len(self.state.get('tickets', {}))
 
         self._save_state()
         logger.info(f"Marked issue {issue_key} as {status}")
@@ -259,8 +267,9 @@ class StateTracker:
         Returns:
             Status string or None if not found
         """
-        if issue_key in self.state:
-            return self.state[issue_key].get('status')
+        tickets = self.state.get('tickets', {})
+        if issue_key in tickets:
+            return tickets[issue_key].get('status')
         return None
 
     def get_metadata(self, issue_key: str) -> Dict:
@@ -273,8 +282,9 @@ class StateTracker:
         Returns:
             Metadata dict or empty dict if not found
         """
-        if issue_key in self.state:
-            return self.state[issue_key].get('metadata', {})
+        tickets = self.state.get('tickets', {})
+        if issue_key in tickets:
+            return tickets[issue_key].get('metadata', {})
         return {}
 
     def list_processed(self, status_filter: Optional[str] = None) -> List[str]:

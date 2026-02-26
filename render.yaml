@@ -1,0 +1,24 @@
+services:
+  # Web Service
+  - type: web
+    name: developer-insight-engine
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn src.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PORT
+        value: 8000
+      - key: PYTHON_VERSION
+        value: 3.9.0
+    disk:
+      name: data
+      mountPath: /opt/render/project/state
+      sizeGB: 1
+
+# Note: Add these environment variables in Render dashboard:
+# - JIRA_INSTANCE
+# - JIRA_PROJECT_KEY
+# - JIRA_EMAIL
+# - JIRA_API_TOKEN
+# - GROQ_API_KEY
+# - TRIGGER_STATUS

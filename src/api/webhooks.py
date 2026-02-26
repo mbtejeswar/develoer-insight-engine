@@ -5,7 +5,7 @@ FastAPI routes for JIRA webhook integration
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, Field
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 from config.settings import get_settings
 from services.webhook_processor import get_webhook_processor
@@ -24,10 +24,10 @@ webhook_processor = None
 class WebhookPayload(BaseModel):
     """JIRA Webhook payload model"""
     webhookEvent: str = Field(..., alias="webhookEvent")
-    timestamp: str | None = None
-    user: Dict[str, Any] | None = None
+    timestamp: Optional[str] = None
+    user: Optional[Dict[str, Any]] = None
     issue: Dict[str, Any]
-    transition: Dict[str, Any] | None = None
+    transition: Optional[Dict[str, Any]] = None
 
 
 @router.on_event("startup")
@@ -99,24 +99,6 @@ async def health_check():
         raise HTTPException(status_code=500, detail="Health check failed")
 
 
-@router.get("/")
-async def root():
-    """
-    Root endpoint with service information
-    """
-    return {
-        "service": "ReqClarify Agent",
-        "description": "Automated requirement gap analysis for JIRA tickets",
-        "version": "1.0.0",
-        "docs": "https://github.com/your-org/reqclarify-agent",
-        "endpoints": {
-            "webhook": "/webhook/jira",
-            "health": "/health",
-            "analyze": "/analyze (manual trigger)"
-        }
-    }
-
-
 @router.post("/analyze")
 async def manual_analyze(request: Request) -> Dict[str, Any]:
     """
@@ -141,7 +123,7 @@ async def manual_analyze(request: Request) -> Dict[str, Any]:
             )
 
         # Trigger analysis
-        result = webhook_processor.agent.manual_analyze(issue_key)
+        result = webhook_processor.manual_analyze(issue_key)
 
         return result
 

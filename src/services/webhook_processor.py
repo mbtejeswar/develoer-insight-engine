@@ -1,13 +1,24 @@
 """
 Webhook Processor Service
-Handles incoming webhook events and coordinates agent processing
+=========================
+
+Handles incoming JIRA webhook events, validates the status transition,
+and delegates analysis to the EnhancedGapAnalyzer (RARA + GNN + LLM).
+
+Integration note
+----------------
+The original reqclarify.py agent had a TODO in process_webhook() and
+never called gap_analyzer.py — this processor is the correct single
+point to wire in the analysis layer.  The EnhancedGapAnalyzer is a
+drop-in superset of the original GapAnalyzer: same analyze_ticket()
+interface, but with RARA + VGAE layers added.
 """
 
-import asyncio
 from typing import Dict, Any, Optional
 from fastapi import BackgroundTasks
-from agent.reqclarify import get_reqclarify_agent
+
 from config.settings import get_settings
+from services.gap_analyzer_enhanced import get_enhanced_gap_analyzer
 from utils.logger import get_logger
 from utils.state import get_state_tracker
 
@@ -16,109 +27,149 @@ logger = get_logger(__name__)
 
 class WebhookProcessor:
     """
-    Service for processing JIRA webhook events and coordinates agent processing
-    Validates, filters, and triggers agent processing
+    Validates JIRA webhook events and triggers gap analysis.
+
+    Responsibilities
+    ----------------
+    1. Extract issue_key and new_status from webhook payload.
+    2. Check whether the transition matches the configured trigger status.
+    3. Dispatch analysis to EnhancedGapAnalyzer as a FastAPI background task
+       (so JIRA gets an immediate 200 OK without waiting for LLM inference).
     """
 
     def __init__(self):
-        """Initialize webhook processor"""
-        self.agent = get_reqclarify_agent()
-        self.state_tracker = get_state_tracker()
         self.settings = get_settings()
-        logger.info(f"Multi-JIRA support enabled: {len(get_settings().jira_configs or [])} instances")
+        self.state_tracker = get_state_tracker()
+        self.analyzer = get_enhanced_gap_analyzer()
+        logger.info(
+            f"WebhookProcessor ready — trigger status: '{self.settings.trigger_status}'"
+        )
 
-    def _extract_jira_url(self, webhook_data: Dict[str, Any]) -> str:
-        """Extract JIRA instance URL from webhook data"""
-        issue = webhook_data.get("issue", {})
-        if not issue:
-            return None
-
-        # Get instance URL from issue.self field (for multi-instance support)
-        instance_url = issue.get("self", "")
-
-        return instance_url
+    # ── Public API ────────────────────────────────────────────
 
     def process_webhook_event(
         self,
         webhook_data: Dict[str, Any],
-        background_tasks: BackgroundTasks
+        background_tasks: BackgroundTasks,
     ) -> Dict[str, Any]:
         """
-        Process incoming webhook event asynchronously
+        Entry point called by POST /webhook/jira.
 
-        Args:
-            webhook_data: Webhook payload from JIRA
-            background_tasks: FastAPI BackgroundTasks for async processing
+        Immediately returns {"status": "accepted"} to JIRA while the
+        actual analysis runs in a background task (avoids JIRA webhook
+        timeout of ~10 seconds for long LLM inference).
 
-        Returns:
-            Processing result dictionary
+        Parameters
+        ----------
+        webhook_data : dict
+            Raw JIRA webhook payload.
+        background_tasks : BackgroundTasks
+            FastAPI background task queue.
+
+        Returns
+        -------
+        dict
+            Immediate acknowledgement — analysis result is posted to JIRA
+            as a comment when complete.
         """
-        logger.info("Received JIRA webhook event")
-        logger.info(f"Webhook event type: {webhook_data.get('webhookEvent')}")
-
-        # Extract basic info
         issue_key = webhook_data.get("issue", {}).get("key", "UNKNOWN")
-        new_status = webhook_data.get("transition", {}).get("to", {}).get("name", "Unknown")
+        new_status = (
+            webhook_data.get("transition", {}).get("to", {}).get("name", "")
+            or webhook_data.get("issue", {}).get("fields", {})
+                         .get("status", {}).get("name", "")
+        )
 
-        logger.info(f"Webhook: {issue_key} → {new_status}")
+        logger.info(f"Webhook received: {issue_key} → '{new_status}'")
 
-        # Extract JIRA instance URL to identify source
-        jira_url = self._extract_jira_url(webhook_data)
-        logger.info(f"JIRA instance: {jira_url}")
-
-        # Validate and process
-        try:
-            result = self.agent.process_webhook(webhook_data, jira_url=jira_url)
-            logger.info(f"Processing completed for {issue_key}")
-            return result
-        except Exception as e:
-            logger.error(f"Webhook processing failed: {e}")
+        # ── Status gate: only process configured trigger status ──
+        trigger = self.settings.trigger_status.strip().lower()
+        if new_status.strip().lower() != trigger:
+            logger.info(
+                f"Skipping {issue_key} — status '{new_status}' "
+                f"does not match trigger '{self.settings.trigger_status}'"
+            )
             return {
-                "success": False,
-                "error": str(e),
+                "status": "skipped",
                 "issue_key": issue_key,
-                "new_status": new_status
+                "reason": f"Status '{new_status}' is not trigger status",
             }
 
-    async def _process_event_async(self, webhook_data: Dict[str, Any]) -> None:
-        """
-        Async processing of webhook event
+        # ── Duplicate guard ──────────────────────────────────────
+        if self.state_tracker.is_processed(issue_key):
+            logger.info(f"Skipping {issue_key} — already processed")
+            return {
+                "status": "skipped",
+                "issue_key": issue_key,
+                "reason": "Already processed",
+            }
 
-        Args:
-            webhook_data: Webhook payload from JIRA
+        # ── Dispatch analysis as background task ─────────────────
+        # Returns immediately; JIRA won't timeout.
+        background_tasks.add_task(self._run_analysis, issue_key)
+        logger.info(f"Analysis queued for {issue_key}")
+
+        return {
+            "status": "accepted",
+            "issue_key": issue_key,
+            "message": "Analysis queued — result will appear as JIRA comment",
+        }
+
+    def manual_analyze(self, issue_key: str) -> Dict[str, Any]:
         """
+        Synchronous analysis triggered by POST /analyze.
+
+        Bypasses the duplicate guard so analysts can re-trigger analysis.
+        Runs synchronously (caller waits) because this is an explicit
+        manual action, not a webhook (no timeout concern).
+
+        Parameters
+        ----------
+        issue_key : str
+            JIRA issue key (e.g. "KAN-1").
+
+        Returns
+        -------
+        dict
+            Full analysis result including JIRA comment ID.
+        """
+        logger.info(f"Manual analysis requested for {issue_key}")
+
+        # Clear processed state so re-analysis is allowed
+        if self.state_tracker.is_processed(issue_key):
+            logger.info(f"Clearing existing state for {issue_key} (manual re-run)")
+            tickets = self.state_tracker.state.get("tickets", {})
+            tickets.pop(issue_key, None)
+            self.state_tracker._save_state()
+
+        return self.analyzer.analyze_ticket(issue_key)
+
+    # ── Internal ──────────────────────────────────────────────
+
+    def _run_analysis(self, issue_key: str) -> None:
+        """Background task: runs full enhanced gap analysis."""
         try:
-            # Process webhook with agent
-            result = await self.agent.process_webhook(webhook_data)
-
-            # Add background task for processing
-            background_tasks.add_task(
-                self._process_event_async,
-                webhook_data
-            )
-
-            logger.info(f"Processing completed for {webhook_data.get('issue', {}).get('key')}")
-
-            # Update state
-            if result.get("success"):
-                logger.info("✅ Analysis completed successfully")
+            logger.info(f"[BG] Starting enhanced analysis for {issue_key}")
+            result = self.analyzer.analyze_ticket(issue_key)
+            if result["success"]:
+                logger.info(
+                    f"[BG] ✅ Analysis complete for {issue_key} "
+                    f"(RARA evidence: {result.get('rara_evidence_count', 0)}, "
+                    f"GNN predictions: {result.get('gnn_predictions_count', 0)})"
+                )
             else:
-                error_msg = result.get("error", "Unknown error")
-                logger.warning(f"⚠️ Processing completed with errors: {error_msg}")
+                logger.error(
+                    f"[BG] ❌ Analysis failed for {issue_key}: {result.get('error')}"
+                )
+        except Exception as exc:
+            logger.error(f"[BG] Unhandled error for {issue_key}: {exc}", exc_info=True)
 
-        except Exception as e:
-            logger.error(f"Async processing failed: {e}", exc_info=True)
 
+# ── Singleton ──────────────────────────────────────────────────
 
-# Global processor instance (lazy loaded)
 _processor: Optional[WebhookProcessor] = None
 
 
 def get_webhook_processor() -> WebhookProcessor:
-    """
-    Get or create global WebhookProcessor instance
-    This ensures the processor is initialized only once
-    """
     global _processor
     if _processor is None:
         _processor = WebhookProcessor()
