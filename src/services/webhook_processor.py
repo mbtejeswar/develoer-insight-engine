@@ -103,6 +103,12 @@ class WebhookProcessor:
                 "reason": "Already processed",
             }
 
+        # ── Mark as processing IMMEDIATELY to prevent race condition ──
+        # This must happen before queuing the background task to prevent
+        # duplicate webhooks from triggering multiple analyses
+        self.state_tracker.mark_processing(issue_key)
+        logger.debug(f"Marked {issue_key} as 'processing'")
+
         # ── Dispatch analysis as background task ─────────────────
         # Returns immediately; JIRA won't timeout.
         background_tasks.add_task(self._run_analysis, issue_key)
@@ -152,13 +158,13 @@ class WebhookProcessor:
             result = self.analyzer.analyze_ticket(issue_key)
             if result["success"]:
                 logger.info(
-                    f"[BG] ✅ Analysis complete for {issue_key} "
+                    f"[BG] Analysis complete for {issue_key} "
                     f"(RARA evidence: {result.get('rara_evidence_count', 0)}, "
                     f"GNN predictions: {result.get('gnn_predictions_count', 0)})"
                 )
             else:
                 logger.error(
-                    f"[BG] ❌ Analysis failed for {issue_key}: {result.get('error')}"
+                    f"[BG] Analysis failed for {issue_key}: {result.get('error')}"
                 )
         except Exception as exc:
             logger.error(f"[BG] Unhandled error for {issue_key}: {exc}", exc_info=True)
