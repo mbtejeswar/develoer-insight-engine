@@ -8,7 +8,7 @@ history from day one.
 
 Run this ONCE before starting the server for the first time:
 
-    cd PROJ_MTECH-main
+    cd developer-insight-engine
     source venv/bin/activate
     python scripts/ingest_historical_data.py
 
