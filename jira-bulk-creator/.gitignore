@@ -1,12 +1,5 @@
-# Environment files with credentials
+# Environment variables with sensitive data
 .env
-
-# Output files
-creation_results.json
-*.json.bak
-
-# Virtual environment
-venv/
 
 # Python
 __pycache__/
@@ -14,6 +7,9 @@ __pycache__/
 *$py.class
 *.so
 .Python
+env/
+venv/
+ENV/
 build/
 develop-eggs/
 dist/
@@ -30,19 +26,10 @@ wheels/
 .installed.cfg
 *.egg
 
-# Virtual environments
-venv/
-ENV/
-env/
-.venv/
+# Generated files
+created_tickets.txt
+*.log
 
-# IDE
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
-
-# Sample files (keep templates)
-# sample_tickets.csv
-# sample_tickets.json
+# Attachment files (optional - comment out if you want to track them)
+attachments/
+sample_data/

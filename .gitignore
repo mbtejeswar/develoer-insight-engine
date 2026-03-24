@@ -65,3 +65,61 @@ htmlcov/
 
 # Claude
 .claude/
+CLAUDE.md
+
+# Academic / presentation materials (not for public repo)
+PRESENTATION_*.md
+PROFESSOR_*.md
+Claude_Web_Prompt.md
+ZIP_CONTENTS_GUIDE.md
+VENV_SETUP.md
+paper_submission_assets/
+comparison_analysis.ipynb
+comparison_graphs/
+
+# Internal status / summary docs
+ALL_ENHANCEMENTS_COMPLETE.md
+AXONIQ_PENDING_IMPLEMENTATION.md
+AXONIQ_TEMPLATE_SETUP.md
+BRD_API_SUCCESS_REPORT.md
+COMPLETE_ENHANCEMENT_GUIDE.md
+ENHANCEMENTS_SUMMARY.md
+IMPLEMENTATION_COMPLETE.md
+JIRA_FEEDBACK_INTEGRATION_GUIDE.md
+TABLE_PRESERVATION_COMPLETE.md
+TEMPLATE_AGNOSTIC_SOLUTION.md
+TEMPLATE_MATCHING_REPORT.md
+
+# Runtime state
+state/processed_tickets.json
+state/ticket_store/
+state/jira_match_store/
+state/requirement_graph/
+state/brd_output/
+state/brd_historian/
+state/llm_cache/
+state/sdlc_knowledge_graph/
+state/feedback/
+
+# Generated / one-off files
+jira-bulk-creator/creation_results.json
+comparison_graphs/
+generate_comparison_graphs.py
+show_pipeline.py
+
+# Verification scripts (one-off dev helpers)
+verify_*.py
+test_all_enhancements.py
+verify_all_enhancements.py
+
+# Dataset (may contain sensitive project data)
+dataset/
+
+# Confluence upload scripts (contain personal absolute paths)
+scripts/upload_axoniq_to_confluence.py
+scripts/upload_brd_template.py
+scripts/upload_template.py
+scripts/upload_template_quick.py
+scripts/upload_to_confluence_direct.py
+scripts/upload_to_confluence_v1.py
+scripts/fix_jira_import_csv.py

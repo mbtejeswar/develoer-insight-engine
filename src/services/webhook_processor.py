@@ -22,6 +22,23 @@ from services.gap_analyzer_enhanced import get_enhanced_gap_analyzer
 from utils.logger import get_logger
 from utils.state import get_state_tracker
 
+# Lazy imports for new agents (avoid circular imports at module load)
+def _get_code_guard():
+    from agent.code_guard import get_code_guard
+    return get_code_guard()
+
+def _get_unit_test_gen():
+    from agent.unit_test_gen import get_unit_test_gen
+    return get_unit_test_gen()
+
+def _get_functional_test_gen():
+    from agent.functional_test_gen import get_functional_test_gen
+    return get_functional_test_gen()
+
+def _get_release_guard():
+    from agent.release_guard import get_release_guard
+    return get_release_guard()
+
 logger = get_logger(__name__)
 
 
@@ -42,7 +59,11 @@ class WebhookProcessor:
         self.state_tracker = get_state_tracker()
         self.analyzer = get_enhanced_gap_analyzer()
         logger.info(
-            f"WebhookProcessor ready — trigger status: '{self.settings.trigger_status}'"
+            f"WebhookProcessor ready — trigger statuses: "
+            f"ReqClarify='{self.settings.trigger_status}', "
+            f"CodeGuard='{self.settings.code_guard_trigger_status}', "
+            f"TestGen='{self.settings.test_gen_trigger_status}', "
+            f"ReleaseGuard='{self.settings.release_guard_trigger_status}'"
         )
 
     # ── Public API ────────────────────────────────────────────
@@ -81,43 +102,77 @@ class WebhookProcessor:
 
         logger.info(f"Webhook received: {issue_key} → '{new_status}'")
 
-        # ── Status gate: only process configured trigger status ──
-        trigger = self.settings.trigger_status.strip().lower()
-        if new_status.strip().lower() != trigger:
+        # ── Route to correct agent based on status ──────────────
+        new_status_lower = new_status.strip().lower()
+        reqclarify_trigger = self.settings.trigger_status.strip().lower()
+        codeguard_trigger = self.settings.code_guard_trigger_status.strip().lower()
+        testgen_trigger = self.settings.test_gen_trigger_status.strip().lower()
+        releaseguard_trigger = self.settings.release_guard_trigger_status.strip().lower()
+
+        matched_agent = None
+        if new_status_lower == reqclarify_trigger:
+            matched_agent = "ReqClarify"
+        elif new_status_lower == codeguard_trigger and self.settings.enable_code_guard:
+            matched_agent = "CodeGuard"
+        elif new_status_lower == testgen_trigger and (
+            self.settings.enable_unit_test_gen or self.settings.enable_functional_test_gen
+        ):
+            matched_agent = "TestGen"
+        elif new_status_lower == releaseguard_trigger and self.settings.enable_release_guard:
+            matched_agent = "ReleaseGuard"
+
+        if matched_agent is None:
             logger.info(
                 f"Skipping {issue_key} — status '{new_status}' "
-                f"does not match trigger '{self.settings.trigger_status}'"
+                "does not match any agent trigger"
             )
             return {
                 "status": "skipped",
                 "issue_key": issue_key,
-                "reason": f"Status '{new_status}' is not trigger status",
+                "reason": f"Status '{new_status}' matches no active agent trigger",
             }
 
-        # ── Duplicate guard ──────────────────────────────────────
-        if self.state_tracker.is_processed(issue_key):
-            logger.info(f"Skipping {issue_key} — already processed")
+        # ── Duplicate guard (only for ReqClarify — others allow re-runs) ──
+        if matched_agent == "ReqClarify" and self.state_tracker.is_processed(issue_key):
+            logger.info(f"Skipping {issue_key} — already processed by ReqClarify")
             return {
                 "status": "skipped",
                 "issue_key": issue_key,
                 "reason": "Already processed",
             }
 
-        # ── Mark as processing IMMEDIATELY to prevent race condition ──
-        # This must happen before queuing the background task to prevent
-        # duplicate webhooks from triggering multiple analyses
-        self.state_tracker.mark_processing(issue_key)
-        logger.debug(f"Marked {issue_key} as 'processing'")
+        # ── Mark ReqClarify tickets immediately to prevent race condition ──
+        if matched_agent == "ReqClarify":
+            self.state_tracker.mark_processing(issue_key)
+            logger.debug(f"Marked {issue_key} as 'processing'")
 
-        # ── Dispatch analysis as background task ─────────────────
-        # Returns immediately; JIRA won't timeout.
-        background_tasks.add_task(self._run_analysis, issue_key)
-        logger.info(f"Analysis queued for {issue_key}")
+        # ── Dispatch to correct agent ─────────────────────────────
+        if matched_agent == "ReqClarify":
+            background_tasks.add_task(self._run_analysis, issue_key)
+            logger.info(f"[ReqClarify] Analysis queued for {issue_key}")
+
+        elif matched_agent == "CodeGuard":
+            background_tasks.add_task(self._run_code_guard, issue_key)
+            logger.info(f"[CodeGuard] Review queued for {issue_key}")
+
+        elif matched_agent == "TestGen":
+            # Both test agents fire in parallel
+            if self.settings.enable_unit_test_gen:
+                background_tasks.add_task(self._run_unit_test_gen, issue_key)
+                logger.info(f"[UnitTestGen] Test generation queued for {issue_key}")
+            if self.settings.enable_functional_test_gen:
+                background_tasks.add_task(self._run_functional_test_gen, issue_key)
+                logger.info(f"[FunctionalTestGen] Test generation queued for {issue_key}")
+
+        elif matched_agent == "ReleaseGuard":
+            background_tasks.add_task(self._run_release_guard, issue_key)
+            logger.info(f"[ReleaseGuard] Validation queued for {issue_key}")
 
         return {
             "status": "accepted",
             "issue_key": issue_key,
-            "message": "Analysis queued — result will appear as JIRA comment",
+            "agent": matched_agent,
+            "message": f"{matched_agent} queued — result will appear as JIRA comment",
         }
 
     def manual_analyze(self, issue_key: str) -> Dict[str, Any]:
@@ -152,7 +207,7 @@ class WebhookProcessor:
     # ── Internal ──────────────────────────────────────────────
 
     def _run_analysis(self, issue_key: str) -> None:
-        """Background task: runs full enhanced gap analysis."""
+        """Background task: runs full enhanced gap analysis (ReqClarify)."""
         try:
             logger.info(f"[BG] Starting enhanced analysis for {issue_key}")
             result = self.analyzer.analyze_ticket(issue_key)
@@ -168,6 +223,50 @@ class WebhookProcessor:
                 )
         except Exception as exc:
             logger.error(f"[BG] Unhandled error for {issue_key}: {exc}", exc_info=True)
+
+    def _run_code_guard(self, issue_key: str) -> None:
+        """Background task: AST-GNN code review (CodeGuard)."""
+        try:
+            logger.info(f"[BG-CodeGuard] Starting code review for {issue_key}")
+            result = _get_code_guard().review(issue_key)
+            verdict = result.get("verdict", "UNKNOWN")
+            logger.info(f"[BG-CodeGuard] Review complete for {issue_key}: {verdict}")
+        except Exception as exc:
+            logger.error(f"[BG-CodeGuard] Error for {issue_key}: {exc}", exc_info=True)
+
+    def _run_unit_test_gen(self, issue_key: str) -> None:
+        """Background task: AC-Code bipartite graph unit test generation."""
+        try:
+            logger.info(f"[BG-UnitTestGen] Starting for {issue_key}")
+            result = _get_unit_test_gen().generate(issue_key)
+            count = len(result.get("test_cases", []))
+            logger.info(f"[BG-UnitTestGen] Complete for {issue_key}: {count} tests")
+        except Exception as exc:
+            logger.error(f"[BG-UnitTestGen] Error for {issue_key}: {exc}", exc_info=True)
+
+    def _run_functional_test_gen(self, issue_key: str) -> None:
+        """Background task: Scenario DAG + VGAE BDD scenario generation."""
+        try:
+            logger.info(f"[BG-FunctionalTestGen] Starting for {issue_key}")
+            result = _get_functional_test_gen().generate(issue_key)
+            count = len(result.get("scenarios", []))
+            logger.info(f"[BG-FunctionalTestGen] Complete for {issue_key}: {count} scenarios")
+        except Exception as exc:
+            logger.error(
+                f"[BG-FunctionalTestGen] Error for {issue_key}: {exc}", exc_info=True
+            )
+
+    def _run_release_guard(self, issue_key: str) -> None:
+        """Background task: SDLC Graph GNN release validation."""
+        try:
+            logger.info(f"[BG-ReleaseGuard] Starting validation for {issue_key}")
+            result = _get_release_guard().validate(issue_key)
+            verdict = result.get("verdict", "UNKNOWN")
+            logger.info(f"[BG-ReleaseGuard] Validation complete for {issue_key}: {verdict}")
+        except Exception as exc:
+            logger.error(
+                f"[BG-ReleaseGuard] Error for {issue_key}: {exc}", exc_info=True
+            )
 
 
 # ── Singleton ──────────────────────────────────────────────────

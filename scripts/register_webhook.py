@@ -61,7 +61,7 @@ def register_webhook():
         if auto_register == 'y':
             print("\nRegistering webhook via JIRA API...")
             print("(Note: JIRA Cloud webhooks are best configured via UI)")
-            print("https://mtechproj1304.atlassian.net/plugins/servlet/webhooks")
+            print("https://your-domain.atlassian.net/plugins/servlet/webhooks")
             print()
 
             # Manual registration instructions
@@ -69,7 +69,7 @@ def register_webhook():
             print("\n" + "=" * 60)
             print("Manual Registration Steps:")
             print("=" * 60)
-            print("1. Login to your JIRA: https://mtechproj1304.atlassian.net")
+            print("1. Login to your JIRA: https://your-domain.atlassian.net")
             print("2. Go to: Project Settings → Webhooks")
             print(f"3. Click 'Create webhook'")
             print(f"4. Enter details:")

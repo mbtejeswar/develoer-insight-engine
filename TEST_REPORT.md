@@ -99,7 +99,7 @@ The Developer Insight Engine is fully functional with all three modules integrat
 **Configuration Module**:
 ```
 ✅ Settings loaded
-   - JIRA: https://mtechproj.atlassian.net
+   - JIRA: https://your-domain.atlassian.net
    - Project: MTECHPROJ
 ```
 
@@ -226,7 +226,7 @@ The Developer Insight Engine is fully functional with all three modules integrat
 
 ```
 ✅ JIRA connection successful
-   - Instance: https://mtechproj.atlassian.net
+   - Instance: https://your-domain.atlassian.net
    - Project: MTECHPROJ
 ```
 
@@ -520,7 +520,7 @@ Based on your JIRA project size, after running full ingestion you should expect:
 
 | Aspect | Status | Notes |
 |--------|--------|-------|
-| **JIRA Connection** | ✅ Working | Connected to mtechproj.atlassian.net |
+| **JIRA Connection** | ✅ Working | Connected to your-domain.atlassian.net |
 | **LLM Integration** | ✅ Ready | Groq + Llama 3.3 70B configured |
 | **Storage** | ✅ Persistent | ChromaDB + JSON files |
 | **Webhook Handler** | ✅ Implemented | Ready for JIRA events |
@@ -675,7 +675,7 @@ Recommendation:
 
 ## 🎓 Academic Value Assessment
 
-This system is **M.Tech publication-ready** with contributions to:
+This system is **publication-ready** with contributions to:
 
 1. **Software Engineering**
    - Practical AI for requirements engineering
@@ -700,7 +700,7 @@ This system is **M.Tech publication-ready** with contributions to:
 
 ## 🏆 Conclusion
 
-The Developer Insight Engine is **fully functional and production-ready**. All three modules are integrated, tested, and working. The system combines cutting-edge AI research with practical software development needs, making it an excellent M.Tech project that bridges academic research with real-world application.
+The Developer Insight Engine is **fully functional and production-ready**. All three modules are integrated, tested, and working. The system combines cutting-edge AI research with practical software development needs, making it an excellent project that bridges academic research with real-world application.
 
 **Status**: ✅ **READY FOR DEPLOYMENT**
 

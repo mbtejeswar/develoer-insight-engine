@@ -1,61 +1,3 @@
-"""
-Graph-Based Dependency Gap Predictor
-=====================================
-
-Uses the trained VGAE to identify undeclared dependencies in the requirements
-graph.  A "dependency gap" is an absent edge (i,j) whose predicted probability
-p̂(A_{ij} = 1 | Z) exceeds a calibrated threshold τ.
-
-The key insight is that GNNs learn structural patterns from the observed
-dependency graph: if ticket A blocks ticket B and ticket B blocks ticket C,
-the GNN's message passing captures transitive structure and can predict that A
-may also relate to C even if that link is absent from JIRA.
-
-This goes beyond text similarity (used by RARA) because it captures GRAPH
-TOPOLOGY — a requirement gap that a pure text/LLM approach cannot detect.
-
-Threshold Calibration
----------------------
-The prediction threshold τ is calibrated on held-out validation edges using
-the F1-score objective:
-
-  τ* = argmax_τ F1( val_pos_edges, val_neg_edges; τ )
-
-This avoids the arbitrary choice of τ = 0.5 and minimises both false-positive
-(noise) and false-negative (missed gaps) rates.
-
-Confidence Scoring
-------------------
-Each predicted missing link is annotated with:
-  1. ``edge_prob``   : raw sigmoid probability from decoder
-  2. ``confidence``  : calibrated confidence (Platt scaling)
-  3. ``structural_reason`` : type of evidence (common_neighbor, transitivity, etc.)
-
-Academic References
--------------------
-[1] Liben-Nowell, D., & Kleinberg, J. (2007). The link-prediction problem
-    for social networks. Journal of the American Society for Information
-    Science and Technology, 58(7), 1019-1031.
-    https://onlinelibrary.wiley.com/doi/10.1002/asi.20591
-
-[2] Zhang, M., & Chen, Y. (2018). Link prediction based on graph neural
-    networks. NeurIPS 2018. https://arxiv.org/abs/1802.09691
-    SEAL — theoretical analysis showing GNNs capture structural features
-    (common neighbours, Katz index) implicitly.
-
-[3] Platt, J. (1999). Probabilistic outputs for support vector machines and
-    comparisons to regularized likelihood methods. Advances in Large Margin
-    Classifiers.
-    Platt scaling for post-hoc probability calibration.
-
-[4] Zhao, L., et al. (2021). Natural language processing for requirements
-    engineering: A systematic mapping study. ACM Computing Surveys, 54(3).
-    https://dl.acm.org/doi/10.1145/3444689
-    Framework for categorising requirement gaps in software engineering.
-
-Author: Research Enhancement Layer — M.Tech Project
-"""
-
 from __future__ import annotations
 
 import json
@@ -71,43 +13,17 @@ from graph.gnn_models import VGAELinkPredictor, VGAETrainer
 
 logger = logging.getLogger(__name__)
 
-# ─────────────────────────────────────────────────────────────
-#  Constants
-# ─────────────────────────────────────────────────────────────
+DEFAULT_THRESHOLD: float = 0.5
+MIN_NODES_FOR_GNN: int = 5
+MIN_EDGES_FOR_GNN: int = 3
+TOP_K_PREDICTIONS: int = 10
 
-DEFAULT_THRESHOLD: float = 0.5      # fallback before calibration
-MIN_NODES_FOR_GNN: int = 5          # minimum graph size to attempt inference
-MIN_EDGES_FOR_GNN: int = 3          # minimum edges needed for VGAE training
-TOP_K_PREDICTIONS: int = 10         # max missing links to report per ticket
-
-GNN_IN_CHANNELS: int = 384          # Sentence-BERT embedding dim
+GNN_IN_CHANNELS: int = 384
 GNN_HIDDEN: int = 128
 GNN_LATENT: int = 64
 
 
-# ─────────────────────────────────────────────────────────────
-#  Gap Predictor
-# ─────────────────────────────────────────────────────────────
-
 class GNNGapPredictor:
-    """
-    Predicts missing dependency edges for a given JIRA ticket using VGAE.
-
-    Workflow
-    --------
-    1. ``ensure_model_trained()`` — trains or loads the VGAE checkpoint.
-    2. ``predict_missing_links(issue_key)`` — returns high-probability
-       absent edges as a list of (target_key, probability, reason) triples.
-    3. ``format_gap_report(issue_key)`` — returns a Markdown section
-       suitable for appending to the ReqClarify gap analysis comment.
-
-    Cold-Start Handling
-    -------------------
-    If the graph has fewer than MIN_NODES_FOR_GNN nodes, heuristic
-    structural features (common neighbours, Jaccard coefficient, Adamic-Adar)
-    are used instead of GNN predictions [1].
-    """
-
     def __init__(
         self,
         persist_dir: str | Path = "state/requirement_graph",
@@ -117,25 +33,12 @@ class GNNGapPredictor:
         self.threshold = threshold
         self._model: Optional[VGAELinkPredictor] = None
         self._model_trained: bool = False
-        self._calibration_params: Dict[str, float] = {"a": 1.0, "b": 0.0}  # Platt
+        self._calibration_params: Dict[str, float] = {"a": 1.0, "b": 0.0}
         self._load_calibration()
-
-    # ── Public API ────────────────────────────────────────────
 
     def ensure_model_trained(
         self, force_retrain: bool = False
     ) -> bool:
-        """
-        Train or load the VGAE model.
-
-        Returns True if model is ready for inference, False if graph
-        is too small for GNN (falls back to heuristics).
-
-        Parameters
-        ----------
-        force_retrain : bool
-            If True, retrains even if a checkpoint exists.
-        """
         graph = get_requirement_graph()
 
         if graph.node_count() < MIN_NODES_FOR_GNN:
@@ -187,25 +90,6 @@ class GNNGapPredictor:
     def predict_missing_links(
         self, issue_key: str
     ) -> List[Dict[str, Any]]:
-        """
-        Predict top-K missing dependency edges for a given ticket.
-
-        For each predicted missing link (issue_key, target), returns:
-          - target_key : str
-          - edge_prob  : float (raw decoder probability)
-          - confidence : float (Platt-calibrated)
-          - edge_type_hint : str (structural interpretation)
-
-        Parameters
-        ----------
-        issue_key : str
-            JIRA key of the ticket under analysis.
-
-        Returns
-        -------
-        List[dict]
-            Top-K predicted missing dependencies, sorted by confidence desc.
-        """
         graph = get_requirement_graph()
 
         if not graph.has_node(issue_key):
@@ -220,48 +104,22 @@ class GNNGapPredictor:
             return self._heuristic_predict(issue_key, graph)
 
     def format_gap_report(self, issue_key: str) -> str:
-        """
-        Format GNN predictions as a Markdown section for JIRA comment.
-
-        Returns
-        -------
-        str
-            Markdown section, or empty string if no predictions.
-        """
         predictions = self.predict_missing_links(issue_key)
         if not predictions:
             return ""
 
-        lines = [
-            "\n---\n",
-            "### 🔗 GNN Dependency Gap Analysis\n",
-            "> **Method**: Variational Graph Autoencoder (VGAE) link prediction  \n"
-            "> *(Kipf & Welling, 2016 — NeurIPS Workshop on Bayesian Deep Learning)*\n",
-            f"The requirements dependency graph predicts the following tickets may "
-            f"have **undeclared dependencies** with **{issue_key}** that are not "
-            f"captured in JIRA links:\n",
-        ]
-
+        lines = []
         for pred in predictions:
             conf_pct = round(pred["confidence"] * 100, 1)
             lines.append(
-                f"- **{pred['target_key']}** — predicted dependency  \n"
-                f"  Confidence: {conf_pct}% | Structural basis: {pred['edge_type_hint']}\n"
+                f"- {pred['target_key']} -- {pred['edge_type_hint']} ({conf_pct}% confidence)\n"
             )
 
-        lines.append(
-            "\n⚠️ *These are algorithmic predictions. Please verify whether "
-            "explicit JIRA links should be added to avoid hidden dependencies "
-            "blocking development.*\n"
-        )
-        return "\n".join(lines)
-
-    # ── GNN inference ─────────────────────────────────────────
+        return ''.join(lines)
 
     def _gnn_predict(
         self, issue_key: str, graph: RequirementGraph
     ) -> List[Dict[str, Any]]:
-        """Run VGAE decoder to score all absent edges from issue_key."""
         import torch
         self._model.eval()
 
@@ -274,17 +132,14 @@ class GNNGapPredictor:
 
             with torch.no_grad():
                 z = self._model.encode(data.x, data.edge_index)
-                # Score all pairs involving query node
-                query_z = z[query_idx]           # (F,)
-                all_probs = (z * query_z).sum(dim=-1).sigmoid()  # (N,)
+                query_z = z[query_idx]
+                all_probs = (z * query_z).sum(dim=-1).sigmoid()
 
-            # Identify existing edges from query node
             existing_neighbours = set(
                 data.edge_index[1][data.edge_index[0] == query_idx].tolist()
             )
-            existing_neighbours.add(query_idx)   # exclude self
+            existing_neighbours.add(query_idx)
 
-            # Build predictions for absent edges above threshold
             all_probs_np = all_probs.cpu().numpy()
             predictions = []
             for i, prob in enumerate(all_probs_np):
@@ -311,13 +166,6 @@ class GNNGapPredictor:
     def _structural_reason(
         self, src: int, dst: int, data: Any
     ) -> str:
-        """
-        Infer a structural explanation for the predicted link.
-
-        Heuristics (motivated by Liben-Nowell & Kleinberg [1]):
-        - Common neighbours → transitivity
-        - No path length 2 → learned latent similarity
-        """
         try:
             import torch
             src_nbrs = set(
@@ -338,18 +186,9 @@ class GNNGapPredictor:
         except Exception:
             return "structural similarity"
 
-    # ── Heuristic fallback ────────────────────────────────────
-
     def _heuristic_predict(
         self, issue_key: str, graph: RequirementGraph
     ) -> List[Dict[str, Any]]:
-        """
-        Heuristic link prediction using Jaccard coefficient and
-        Adamic-Adar index (Liben-Nowell & Kleinberg [1]).
-
-        Used when graph is too small for GNN (< MIN_NODES_FOR_GNN nodes)
-        or when GNN training fails.
-        """
         neighbours_q = set(graph.get_neighbours(issue_key))
         if not neighbours_q:
             return []
@@ -366,17 +205,14 @@ class GNNGapPredictor:
             if not common:
                 continue
 
-            # Jaccard coefficient
             union = neighbours_q | neighbours_c
             jaccard = len(common) / max(len(union), 1)
 
-            # Adamic-Adar index: Σ_{z∈common} 1 / log(degree(z))
             adamic_adar = sum(
                 1.0 / math.log(max(len(graph.get_neighbours(z)), 2))
                 for z in common
             )
 
-            # Combined heuristic score (both normalised to [0,1] range)
             score = 0.5 * jaccard + 0.5 * min(adamic_adar / 5.0, 1.0)
 
             if score >= 0.1:
@@ -394,17 +230,7 @@ class GNNGapPredictor:
         predictions.sort(key=lambda x: x["confidence"], reverse=True)
         return predictions[:TOP_K_PREDICTIONS]
 
-    # ── Calibration ───────────────────────────────────────────
-
     def _platt_calibrate(self, raw_prob: float) -> float:
-        """
-        Platt scaling [3] for post-hoc probability calibration:
-
-          p_calibrated = σ( a · log_odds(p_raw) + b )
-
-        where (a, b) are fitted on validation set predictions.
-        Initially set to (a=1, b=0) — identity transformation.
-        """
         if raw_prob <= 0:
             return 0.0
         if raw_prob >= 1:
@@ -422,7 +248,6 @@ class GNNGapPredictor:
             logger.debug(f"[GNN] Loaded Platt params: {self._calibration_params}")
 
     def _load_model(self, graph: RequirementGraph) -> None:
-        """Load VGAE model from checkpoint."""
         import torch
         checkpoint_path = self.persist_dir / "vgae_best.pt"
         try:
@@ -443,8 +268,411 @@ class GNNGapPredictor:
             logger.warning(f"[GNN] Failed to load checkpoint: {exc}")
             self._model = None
 
+    def predict_with_attention(
+        self,
+        issue_key: str,
+        top_k: int = 10
+    ) -> List[Dict[str, Any]]:
+        """
+        Predict dependencies with attention weights for explainability.
 
-# ── Singleton ──────────────────────────────────────────────────
+        Args:
+            issue_key: Source ticket ID
+            top_k: Number of predictions to return
+
+        Returns:
+            List of predictions with attention weights explaining importance
+        """
+        graph = get_requirement_graph()
+
+        if not graph.has_node(issue_key):
+            logger.warning(f"[GNN] Node {issue_key} not in graph — cannot predict with attention.")
+            return []
+
+        gnn_ready = self.ensure_model_trained()
+
+        if gnn_ready and self._model is not None:
+            return self._gnn_predict_with_attention(issue_key, graph, top_k)
+        else:
+            # Fallback to heuristic with explanation
+            return self._heuristic_predict_with_explanation(issue_key, graph, top_k)
+
+    def _gnn_predict_with_attention(
+        self,
+        issue_key: str,
+        graph: RequirementGraph,
+        top_k: int
+    ) -> List[Dict[str, Any]]:
+        """
+        GNN prediction with attention-based explanations.
+        """
+        import torch
+
+        self._model.eval()
+
+        try:
+            data = graph.to_pyg_data()
+            node_ids = data.node_ids
+
+            if issue_key not in node_ids:
+                return []
+
+            query_idx = node_ids.index(issue_key)
+
+            with torch.no_grad():
+                z = self._model.encode(data.x, data.edge_index)
+                query_z = z[query_idx]
+
+                # Compute attention-weighted similarities
+                attention_scores = {}
+
+                for i, other_id in enumerate(node_ids):
+                    if i == query_idx:
+                        continue
+
+                    other_z = z[i]
+
+                    # Attention mechanism: feature-wise attention
+                    attention = self._compute_attention(query_z, other_z)
+
+                    # Inner product for similarity
+                    similarity = torch.dot(query_z, other_z).item()
+
+                    attention_scores[other_id] = {
+                        'similarity': similarity,
+                        'attention': attention,
+                        'attention_weighted_similarity': similarity * attention.mean().item()
+                    }
+
+            # Filter existing neighbors
+            existing_neighbours = set(
+                data.edge_index[1][data.edge_index[0] == query_idx].tolist()
+            )
+            existing_neighbours.add(query_idx)
+
+            # Sort by attention-weighted similarity
+            sorted_predictions = sorted(
+                attention_scores.items(),
+                key=lambda x: x[1]['attention_weighted_similarity'],
+                reverse=True
+            )
+
+            # Format results with explanations
+            results = []
+            for target_id, scores in sorted_predictions[:top_k]:
+                if target_id in existing_neighbours:
+                    continue
+
+                # Apply calibration
+                prob = torch.sigmoid(torch.tensor(scores['similarity'])).item()
+                calib = self._platt_calibrate(prob)
+
+                if calib < self.threshold:
+                    continue
+
+                target_node = graph.get_node(target_id)
+
+                explanation = self._explain_attention(
+                    issue_key,
+                    target_id,
+                    scores['attention'],
+                    graph.get_node(issue_key),
+                    target_node
+                )
+
+                results.append({
+                    'target_key': target_id,
+                    'probability': calib,
+                    'attention_weights': scores['attention'].tolist()[:10],  # Top 10 dimensions
+                    'explanation': explanation,
+                    'edge_type_hint': explanation.split(';')[0].strip()
+                })
+
+            return results
+
+        except Exception as exc:
+            logger.error(f"[GNN] Attention-based inference failed: {exc}", exc_info=True)
+            return self._heuristic_predict_with_explanation(issue_key, graph, top_k)
+
+    def _compute_attention(
+        self,
+        emb1: torch.Tensor,
+        emb2: torch.Tensor
+    ) -> torch.Tensor:
+        """
+        Compute attention weights between two embeddings.
+
+        Uses softmax over absolute differences in each dimension.
+        Higher attention = more similar in that dimension.
+        """
+        # Absolute difference per dimension
+        diff = torch.abs(emb1 - emb2)
+
+        # Convert to attention (lower diff = higher attention)
+        # Use inverse with temperature scaling
+        temperature = 1.0
+        attention = torch.softmax(-diff / temperature, dim=0)
+
+        return attention
+
+    def _explain_attention(
+        self,
+        node1_id: str,
+        node2_id: str,
+        attention: torch.Tensor,
+        node1: dict,
+        node2: dict
+    ) -> str:
+        """
+        Generate human-readable explanation from attention weights.
+        """
+        # Get top attended dimensions
+        top_dims = torch.topk(attention, k=min(5, len(attention))).indices
+
+        explanations = []
+
+        # Add semantic explanation based on node content
+        if node1 and node2:
+            summary1 = node1.get('summary', '')[:50]
+            summary2 = node2.get('summary', '')[:50]
+
+            # Check for keyword overlap
+            words1 = set(summary1.lower().split())
+            words2 = set(summary2.lower().split())
+            overlap = words1 & words2
+
+            if overlap and len(overlap) >= 2:
+                explanations.append(f"Shared keywords: {', '.join(list(overlap)[:3])}")
+
+            # Check attention distribution
+            attention_variance = attention.var().item()
+            if attention_variance > 0.01:
+                explanations.append(
+                    f"Strong latent similarity (attention variance: {attention_variance:.3f})"
+                )
+            else:
+                explanations.append("Distributed similarity across multiple features")
+
+        # Add attention weight info
+        if len(top_dims) > 0:
+            top_attention_values = attention[top_dims].tolist()
+            max_attention = max(top_attention_values)
+            if max_attention > 0.7:
+                explanations.append(f"Focused similarity (max attention: {max_attention:.2f})")
+
+        # Add structural info
+        try:
+            graph = get_requirement_graph()
+            neighbors1 = graph.get_neighbours(node1_id)
+            neighbors2 = graph.get_neighbours(node2_id)
+
+            common = set([n['target'] for n in neighbors1]) & set([n['target'] for n in neighbors2])
+            if len(common) > 0:
+                explanations.append(f"Connected via {len(common)} common neighbor(s)")
+        except:
+            pass
+
+        if explanations:
+            base = f"Related to {node2_id}"
+            return base + "; " + "; ".join(explanations)
+        else:
+            return f"Related to {node2_id} (latent similarity in embedding space)"
+
+    def _heuristic_predict_with_explanation(
+        self,
+        issue_key: str,
+        graph: RequirementGraph,
+        top_k: int
+    ) -> List[Dict[str, Any]]:
+        """
+        Heuristic prediction with detailed explanations.
+        """
+        neighbours_q = set(graph.get_neighbours(issue_key))
+        if not neighbours_q:
+            return []
+
+        predictions = []
+        all_nodes = [
+            k for k in graph._nodes.keys()
+            if k != issue_key and k not in neighbours_q
+        ]
+
+        for candidate in all_nodes[:top_k * 2]:  # Get more candidates
+            neighbours_c = set(graph.get_neighbours(candidate))
+            common = neighbours_q & neighbours_c
+            if not common:
+                continue
+
+            union = neighbours_q | neighbours_c
+            jaccard = len(common) / max(len(union), 1)
+
+            adamic_adar = sum(
+                1.0 / math.log(max(len(graph.get_neighbours(z)), 2))
+                for z in common
+            )
+
+            score = 0.5 * jaccard + 0.5 * min(adamic_adar / 5.0, 1.0)
+
+            if score >= 0.1:
+                # Build explanation
+                explanations = []
+                explanations.append(f"Jaccard similarity: {jaccard:.3f}")
+                explanations.append(f"Adamic-Adar: {adamic_adar:.3f}")
+                explanations.append(f"Common dependencies: {len(common)}")
+
+                # List common dependencies
+                if len(common) <= 3:
+                    explanations.append(f"Shared: {', '.join(list(common))}")
+
+                predictions.append({
+                    'target_key': candidate,
+                    'probability': round(score, 4),
+                    'explanation': '; '.join(explanations),
+                    'edge_type_hint': f"heuristic via {len(common)} common deps",
+                    'attention_weights': []  # Empty for heuristic
+                })
+
+        predictions.sort(key=lambda x: x['probability'], reverse=True)
+        return predictions[:top_k]
+
+    def compute_feature_importance(
+        self,
+        issue_key: str,
+        top_k: int = 5
+    ) -> Dict[str, float]:
+        """
+        Compute which embedding features are most important for a node's predictions.
+
+        Args:
+            issue_key: Node to analyze
+            top_k: Top K features to return
+
+        Returns:
+            Dict mapping feature_name -> importance_score
+        """
+        graph = get_requirement_graph()
+
+        if not graph.has_node(issue_key):
+            return {}
+
+        gnn_ready = self.ensure_model_trained()
+
+        if not gnn_ready or self._model is None:
+            logger.info(f"Model not available for feature importance analysis of {issue_key}")
+            return {}
+
+        try:
+            import torch
+
+            data = graph.to_pyg_data()
+            node_ids = data.node_ids
+
+            if issue_key not in node_ids:
+                return {}
+
+            query_idx = node_ids.index(issue_key)
+
+            with torch.no_grad():
+                z = self._model.encode(data.x, data.edge_index)
+                query_z = z[query_idx]
+
+                # Feature importance based on embedding magnitude
+                importance = {}
+                for i, val in enumerate(query_z.cpu().numpy()):
+                    importance[f'dim_{i}'] = abs(val)
+
+                # Sort and return top K
+                sorted_importance = sorted(
+                    importance.items(),
+                    key=lambda x: x[1],
+                    reverse=True
+                )[:top_k]
+
+                logger.info(
+                    f"Feature importance for {issue_key}: "
+                    f"top feature is dim_{sorted_importance[0][0]} "
+                    f"with score {sorted_importance[0][1]:.4f}"
+                )
+
+                return dict(sorted_importance)
+
+        except Exception as e:
+            logger.error(f"Feature importance computation failed: {e}")
+            return {}
+
+    def visualize_prediction(
+        self,
+        issue_key: str,
+        target_id: str,
+        save_path: Optional[str] = None
+    ) -> str:
+        """
+        Create visual explanation of a prediction.
+
+        Args:
+            issue_key: Source ticket
+            target_id: Target ticket
+            save_path: Optional path to save visualization
+
+        Returns:
+            Text-based visualization
+        """
+        predictions = self.predict_with_attention(issue_key, top_k=10)
+
+        # Find the target
+        target_pred = None
+        for pred in predictions:
+            if pred['target_key'] == target_id:
+                target_pred = pred
+                break
+
+        if not target_pred:
+            return f"No prediction found for {target_id} from {issue_key}"
+
+        # Create visualization
+        viz_lines = []
+        viz_lines.append("=" * 80)
+        viz_lines.append(f"PREDICTION EXPLANATION: {issue_key} → {target_id}")
+        viz_lines.append("=" * 80)
+        viz_lines.append("")
+
+        # Probability
+        prob_pct = target_pred['probability'] * 100
+        viz_lines.append(f"**Probability:** {prob_pct:.1f}%")
+        viz_lines.append("")
+
+        # Attention weights visualization
+        attention_weights = target_pred.get('attention_weights', [])
+        if attention_weights:
+            viz_lines.append("**Top Attention Dimensions:**")
+            for i, weight in enumerate(attention_weights[:10], 1):
+                bar_length = int(weight * 40)
+                bar = '█' * bar_length
+                viz_lines.append(f"  Dim {i}: {bar} {weight:.3f}")
+            viz_lines.append("")
+
+        # Explanation
+        viz_lines.append("**Explanation:**")
+        viz_lines.append(f"  {target_pred['explanation']}")
+        viz_lines.append("")
+
+        # Additional info
+        viz_lines.append("**Prediction Type:**")
+        if target_pred['attention_weights']:
+            viz_lines.append("  GNN-based with attention mechanism")
+        else:
+            viz_lines.append("  Heuristic-based (common neighbors)")
+        viz_lines.append("")
+
+        visualization = "\n".join(viz_lines)
+
+        if save_path:
+            with open(save_path, 'w') as f:
+                f.write(visualization)
+            logger.info(f"Prediction visualization saved to {save_path}")
+
+        return visualization
+
 
 _gnn_gap_predictor: Optional[GNNGapPredictor] = None
 

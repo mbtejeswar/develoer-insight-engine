@@ -258,7 +258,7 @@ Health check endpoint.
   "status": "healthy",
   "service": "ReqClarify Agent",
   "version": "1.0.0",
-  "jira_instance": "https://mtechproj1304.atlassian.net",
+  "jira_instance": "https://your-domain.atlassian.net",
   "trigger_status": "To Do"
 }
 ```
@@ -326,7 +326,7 @@ ngrok http 8000
 
 # 3. Register webhook
 python scripts/register_webhook.py
-# Or manually: https://mtechproj1304.atlassian.net/plugins/servlet/webhooks
+# Or manually: https://your-domain.atlassian.net/plugins/servlet/webhooks
 
 # 4. Test in JIRA
 # Change KAN-1 status to "To Do"

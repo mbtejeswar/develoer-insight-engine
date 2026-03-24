@@ -1,28 +1,3 @@
-"""
-JiraMatch Store — Resolved-Ticket Only Knowledge Base
-=======================================================
-
-A dedicated hybrid retrieval store for JiraMatch that differs from the
-RARA TicketStore in one critical way:
-
-  RARA TicketStore  → stores ALL tickets (open + closed) for LLM prompt evidence
-  JiraMatchStore    → stores ONLY RESOLVED/DONE tickets + their resolution text
-
-This separation matters because:
-1. A developer searching for "how was this solved before" only cares about
-   tickets that were actually resolved — open tickets have no solution.
-2. The solution text (resolution + comments) is stored as metadata, allowing
-   the API to return "how it was fixed" without a second JIRA API call.
-3. Using a separate ChromaDB collection prevents RARA retrieval from being
-   contaminated with "JiraMatch-only" signals.
-
-The retrieval logic (BM25 + ChromaDB + RRF) is identical to TicketStore —
-this class inherits the core algorithm and only changes the collection name
-and adds resolved-specific methods.
-
-Author: Developer Insight Engine — M.Tech Project
-"""
-
 from __future__ import annotations
 
 import json
@@ -39,7 +14,6 @@ from retrieval.embeddings import encode
 
 logger = logging.getLogger(__name__)
 
-# Separate ChromaDB collection from RARA
 JIRA_MATCH_COLLECTION = "jira_resolved_tickets"
 RRF_K = 60
 BM25_K1 = 1.5
@@ -47,13 +21,10 @@ BM25_B = 0.75
 
 
 def _tokenise(text: str) -> List[str]:
-    """Same tokeniser as TicketStore for consistency."""
     return re.findall(r"[a-z0-9][a-z0-9\-]*", text.lower())
 
 
 class JiraMatchBM25Index:
-    """BM25 index for resolved tickets (identical to TicketStore's BM25Index)."""
-
     def __init__(self, k1: float = BM25_K1, b: float = BM25_B) -> None:
         self.k1 = k1
         self.b = b
@@ -117,20 +88,6 @@ class JiraMatchBM25Index:
 
 
 class JiraMatchStore:
-    """
-    Persistent hybrid store for resolved JIRA tickets.
-
-    Uses a dedicated ChromaDB collection ('jira_resolved_tickets') so that
-    JiraMatch retrieval is completely isolated from RARA's 'jira_tickets'
-    collection.
-
-    Parameters
-    ----------
-    persist_dir : Path
-        Base directory. BM25 file saved as jira_match_bm25.json here.
-        ChromaDB files saved in jira_match_chroma/ subdirectory.
-    """
-
     def __init__(
         self,
         persist_dir: str | Path = "state/jira_match_store",
@@ -159,27 +116,12 @@ class JiraMatchStore:
 
         self._bm25 = self._load_bm25()
 
-    # ── Public API ────────────────────────────────────────────
-
     def upsert_resolved(
         self,
         issue_key: str,
         query_text: str,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """
-        Add or update a resolved ticket in the store.
-
-        Parameters
-        ----------
-        issue_key : str
-            JIRA ticket key.
-        query_text : str
-            Embeddable text (summary + description). Used for retrieval.
-        metadata : dict
-            Resolved ticket metadata including resolution_text, status, etc.
-            All values must be strings (ChromaDB requirement).
-        """
         metadata = {k: str(v) for k, v in (metadata or {}).items()}
         embedding = encode(query_text).tolist()
 
@@ -203,12 +145,6 @@ class JiraMatchStore:
         query: str,
         top_k: int = 10,
     ) -> List[Dict[str, Any]]:
-        """
-        Hybrid RRF retrieval from the resolved-ticket collection.
-
-        Returns list of dicts with: issue_key, text, metadata,
-        dense_score, bm25_score, rrf_score.
-        """
         n = self._collection.count()
         if n == 0:
             return []
@@ -216,7 +152,6 @@ class JiraMatchStore:
         fetch_k = min(max(2 * top_k, 10), n)
         q_emb = encode(query).tolist()
 
-        # Dense retrieval
         dense_results = self._collection.query(
             query_embeddings=[q_emb],
             n_results=fetch_k,
@@ -227,11 +162,9 @@ class JiraMatchStore:
         dense_texts = dense_results["documents"][0]
         dense_metas = dense_results["metadatas"][0]
 
-        # BM25 sparse retrieval
         bm25_ranked = self._bm25.score(query)[:fetch_k]
         bm25_scores_map = {doc_id: score for doc_id, score in bm25_ranked}
 
-        # RRF fusion
         dense_rank_map = {doc_id: rank for rank, doc_id in enumerate(dense_ids)}
         bm25_rank_map = {
             doc_id: rank
@@ -279,8 +212,6 @@ class JiraMatchStore:
     def count_resolved(self) -> int:
         return self._collection.count()
 
-    # ── Internal ──────────────────────────────────────────────
-
     def _save_bm25(self) -> None:
         with open(self._bm25_path, "w") as f:
             json.dump(self._bm25.to_dict(), f)
@@ -298,8 +229,6 @@ class JiraMatchStore:
             new_index.add(doc_id, text or "")
         self._bm25 = new_index
 
-
-# ── Singleton ──────────────────────────────────────────────────
 
 _jira_match_store: Optional[JiraMatchStore] = None
 

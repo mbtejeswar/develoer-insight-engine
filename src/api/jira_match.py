@@ -14,8 +14,6 @@ GET  /jira-match/stats
 
 POST /jira-match/index-resolved
     Manually index a resolved ticket (triggered by webhook or admin).
-
-Author: Developer Insight Engine — M.Tech Project
 """
 
 from __future__ import annotations

@@ -219,6 +219,34 @@ class EnhancedGapAnalyzer:
             )
             logger.info(f"[Enhanced] Analysis complete for {issue_key}")
 
+            # Check if BRD generation is requested
+            if self._should_generate_brd(fields):
+                logger.info(f"[Enhanced] BRD generation requested for {issue_key}")
+                try:
+                    from agent.brd_architect import get_brd_architect
+
+                    brd_architect = get_brd_architect()
+                    brd_result = brd_architect.generate_brd(issue_key)
+
+                    result["brd_generated"] = brd_result.get("success", False)
+                    result["brd_attachment_id"] = brd_result.get("jira_attachment_id")
+                    result["brd_docx_path"] = brd_result.get("docx_path")
+
+                    if brd_result.get("success"):
+                        logger.info(
+                            f"[Enhanced] BRD generated successfully for {issue_key} "
+                            f"(attachment_id: {result['brd_attachment_id']})"
+                        )
+                    else:
+                        logger.warning(
+                            f"[Enhanced] BRD generation failed: {brd_result.get('error')}"
+                        )
+
+                except Exception as brd_exc:
+                    logger.warning(f"[Enhanced] BRD generation error: {brd_exc}")
+                    result["brd_generated"] = False
+                    result["brd_error"] = str(brd_exc)
+
         except Exception as exc:
             msg = f"Enhanced analysis failed: {exc}"
             logger.error(msg, exc_info=True)
@@ -426,6 +454,21 @@ class EnhancedGapAnalyzer:
         ])
 
         return ''.join(lines)
+
+    def _should_generate_brd(self, fields: Dict[str, Any]) -> bool:
+        """
+        Check if BRD generation is requested via label.
+
+        Args:
+            fields: Jira ticket fields
+
+        Returns:
+            True if ticket has the configured BRD trigger label
+        """
+        trigger_label = self.settings.brd_trigger_label.lower()
+        labels = fields.get("labels", [])
+
+        return any(label.lower() == trigger_label for label in labels)
 
 
 _enhanced_gap_analyzer: Optional[EnhancedGapAnalyzer] = None

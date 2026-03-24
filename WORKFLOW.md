@@ -2,7 +2,7 @@
 
 ## 🎯 Overview
 
-The **Developer Insight Engine** is an M.Tech research project that combines AI-powered requirement gap analysis with intelligent knowledge reuse. It consists of three integrated modules:
+The **Developer Insight Engine** is an project that combines AI-powered requirement gap analysis with intelligent knowledge reuse. It consists of three integrated modules:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -92,7 +92,7 @@ The **Developer Insight Engine** is an M.Tech research project that combines AI-
 
 ```bash
 # 1. Create Python virtual environment
-cd "/Users/tejeswarreddymb/Krithi project/Developer-Insight-Engine"
+cd "/path/to/developer-insight-engine"
 python3 -m venv venv
 source venv/bin/activate
 
@@ -620,7 +620,7 @@ python3 scripts/ingest_historical_data.py
 
 ```bash
 # Make sure you're in the project directory
-cd "/Users/tejeswarreddymb/Krithi project/Developer-Insight-Engine"
+cd "/path/to/developer-insight-engine"
 
 # Activate virtual environment
 source venv/bin/activate
@@ -727,7 +727,7 @@ curl http://localhost:8000/jira-match/stats
 
 ```bash
 # 1. Setup
-cd "/Users/tejeswarreddymb/Krithi project/Developer-Insight-Engine"
+cd "/path/to/developer-insight-engine"
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt -r requirements_research.txt

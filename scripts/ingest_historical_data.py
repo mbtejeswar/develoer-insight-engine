@@ -80,7 +80,7 @@ def fetch_all_tickets(
     """
     Fetch all tickets from a JIRA project using JQL + pagination.
 
-    Uses the JIRA REST API search endpoint with startAt pagination.
+    Uses the JIRA REST API search endpoint with nextPageToken pagination.
     Returns at most max_results tickets (0 = no limit, fetches all).
 
     Parameters
@@ -100,30 +100,30 @@ def fetch_all_tickets(
 
     jql = f"project = {project_key} ORDER BY created ASC"
     page_size = 50        # JIRA Cloud max per request
-    start_at = 0
+    next_page_token = None
     all_issues: List[Dict[str, Any]] = []
 
     logger.info(f"Fetching tickets from project {project_key} (JQL: {jql})")
 
     while True:
         try:
-            # Use the new search_issues method - include resolution fields for JiraMatch
+            # Use the new search_issues method with nextPageToken pagination
             result = client.search_issues(
                 jql=jql,
                 fields="summary,description,status,priority,labels,components,reporter,assignee,issuelinks,issuetype,created,resolution,resolutiondate,comment",
-                start_at=start_at,
-                max_results=page_size
+                max_results=page_size,
+                next_page_token=next_page_token
             )
         except Exception as exc:
-            logger.error(f"JIRA search failed at page {start_at}: {exc}")
+            logger.error(f"JIRA search failed at page {len(all_issues)}: {exc}")
             break
 
         issues = result.get("issues", [])
         all_issues.extend(issues)
 
-        total = result.get("total", 0)
         fetched = len(all_issues)
-        logger.info(f"  Fetched {fetched}/{total} tickets...")
+        is_last = result.get("isLast", False)
+        logger.info(f"  Fetched {fetched} tickets so far... (last page: {is_last})")
 
         # Stop if we've hit the user-specified max
         if max_results > 0 and fetched >= max_results:
@@ -132,10 +132,15 @@ def fetch_all_tickets(
             break
 
         # Stop if JIRA has no more pages
-        if start_at + page_size >= total:
+        if is_last:
             break
 
-        start_at += page_size
+        # Get token for next page
+        next_page_token = result.get("nextPageToken")
+        if not next_page_token:
+            logger.warning("  No nextPageToken returned, stopping pagination")
+            break
+
         time.sleep(0.3)     # polite rate limiting
 
     logger.info(f"Total tickets fetched: {len(all_issues)}")

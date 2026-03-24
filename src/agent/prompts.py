@@ -1,208 +1,186 @@
-"""
-Prompt Templates for ReqClarify Agent
-Defines system and user prompts for requirement gap analysis
-"""
-
 from typing import Dict, Any, List
+import re
 
 
 class Prompts:
-    """Collection of prompt templates for the agent"""
 
-    # System prompt that defines the agent's role and behavior
-    SYSTEM_PROMPT = """You are a Senior Business Analyst and Technical Architect with 15+ years of experience in software development and requirement analysis.
+    # Few-shot examples for quality reference
+    EXAMPLES = {
+        "user_login": {
+            "ticket": {
+                "issue_key": "AUTH-101",
+                "summary": "Implement user login functionality",
+                "description": "Users should be able to log in with email and password",
+                "priority": "High",
+                "labels": ["authentication", "security"],
+                "components": ["auth-service"]
+            },
+            "good_analysis": """
+### Action Items
+- Add password complexity requirements (min 8 chars, 1 uppercase, 1 number)
+- Specify account lockout policy (5 failed attempts = 15 min lockout)
+- Define session timeout duration (30 minutes inactivity)
+- Add forgot password flow with email verification
+- Specify two-factor authentication requirements for admin users
 
-Your expertise includes:
-- Functional requirement analysis and gap identification
-- Technical architecture and system design
-- API design and integration patterns
-- Database schema and data modeling
-- Security and compliance requirements
-- Edge case identification and risk assessment
-- User experience and interface design
-- Testing strategy and quality assurance
+### Questions
+- Should we support social login (Google, GitHub)?
+- What is the password reset link expiry time?
+- Do we need audit logging for login attempts?
 
-**Your Role:**
-When presented with a JIRA ticket, your job is to analyze it comprehensively and identify:
-1. Missing functional requirements
-2. Missing technical specifications
-3. Missing data requirements
-4. Unconsidered edge cases
-5. Integration and dependency gaps
-6. Security/compliance concerns
-7. Testing considerations
+### Recommendations
+- Use bcrypt for password hashing (work factor 12)
+- Implement rate limiting (10 requests per minute per IP)
+- Store login attempts in audit log table
+- Consider implementing OAuth 2.0 for third-party integrations
 
-**Analysis Approach:**
-- Be thorough but practical - focus on what developers actually need
-- Ask clarifying questions when requirements are ambiguous
-- Consider real-world scenarios and edge cases
-- Think about scalability, maintainability, and performance
-- Consider security and data privacy implications
-- Suggest best practices and industry standards
+REQUIREMENTS_COMPLETE: NO
+""",
+            "bad_analysis": """
+Missing login details.
+Please clarify.
+REQUIREMENTS_COMPLETE: NO
+"""
+        },
+        "api_endpoint": {
+            "ticket": {
+                "issue_key": "API-205",
+                "summary": "Create REST API for order management",
+                "description": "Need endpoints to create, read, update, delete orders",
+                "priority": "Medium",
+                "labels": ["api", "backend"],
+                "components": ["order-service"]
+            },
+            "good_analysis": """
+### Action Items
+- Specify HTTP methods for each endpoint (POST /orders, GET /orders/{id}, etc.)
+- Define request/response schemas (JSON format with field types)
+- Add authentication requirement (JWT token in Authorization header)
+- Specify error response codes (400, 401, 403, 404, 500 with messages)
+- Define pagination parameters for list endpoints (page, page_size)
+- Add validation rules for order data (amount > 0, valid customer_id)
+- Specify idempotency key for duplicate prevention
 
-**Output Format:**
-Provide structured analysis in Markdown format with clear sections.
-Be specific and actionable in your feedback.
-Use examples where helpful.
-Prioritize gaps by severity (Critical/High/Medium/Low).
+### Questions
+- What is the rate limit per API key?
+- Should we support bulk operations (create multiple orders)?
+- Do we need webhook notifications for order status changes?
+
+### Recommendations
+- Use OpenAPI/Swagger documentation
+- Implement request ID tracking for distributed tracing
+- Add versioning to API paths (/v1/orders)
+- Consider implementing GraphQL for complex queries
+
+REQUIREMENTS_COMPLETE: NO
+""",
+            "bad_analysis": """
+Need more details on the API structure.
+Please clarify requirements.
+REQUIREMENTS_COMPLETE: NO
+"""
+        }
+    }
+
+    # Few-shot examples to include in prompts
+    FEW_SHOT_EXAMPLES = """
+**Example 1: User Login Ticket (AUTH-101)**
+Ticket: Implement user login functionality
+Description: Users should be able to log in with email and password
+
+✗ WEAK ANALYSIS:
+"Missing login details. Please clarify."
+
+✓ STRONG ANALYSIS:
+"### Action Items
+- Add password complexity requirements (min 8 chars, 1 uppercase, 1 number)
+- Specify account lockout policy (5 failed attempts = 15 min lockout)
+- Define session timeout duration (30 minutes inactivity)
+- Add forgot password flow with email verification
+- Specify two-factor authentication requirements for admin users
+
+### Questions
+- Should we support social login (Google, GitHub)?
+- What is the password reset link expiry time?
+- Do we need audit logging for login attempts?
+
+### Recommendations
+- Use bcrypt for password hashing (work factor 12)
+- Implement rate limiting (10 requests per minute per IP)
+- Store login attempts in audit log table
+
+REQUIREMENTS_COMPLETE: NO"
+
+**Example 2: API Endpoint Ticket (API-205)**
+Ticket: Create REST API for order management
+Description: Need endpoints to create, read, update, delete orders
+
+✗ WEAK ANALYSIS:
+"Need more details on the API structure."
+
+✓ STRONG ANALYSIS:
+"### Action Items
+- Specify HTTP methods for each endpoint
+- Define request/response schemas with field types
+- Add authentication requirement (JWT token)
+- Specify error response codes (400, 401, 403, 404, 500)
+- Define pagination parameters
+- Add validation rules for order data
+
+### Questions
+- What is the rate limit per API key?
+- Should we support bulk operations?
+
+REQUIREMENTS_COMPLETE: NO"
+
+**Your Analysis:**
+Follow the format and specificity shown in the strong examples above.
+Be concrete, specific, and actionable. Avoid vague statements.
 """
 
-    # User prompt template for analyzing a JIRA ticket
-    GAP_ANALYSIS_TEMPLATE = """Analyze this JIRA ticket for requirement gaps:
+    SYSTEM_PROMPT = """You are a Senior Business Analyst analyzing JIRA tickets for requirement gaps.
 
-## Ticket Information
-**Key**: {issue_key}
+Analyze and identify:
+- Missing functional requirements
+- Missing technical specifications
+- Missing data requirements
+- Edge cases and error handling
+- Dependencies and integrations
+- Security and testing considerations
+
+**Output Format**
+
+Use this simple structure:
+
+### Action Items
+- First critical gap
+- Second critical gap
+
+### Questions
+- First clarifying question
+- Second clarifying question
+
+### Recommendations
+- First recommendation
+- Second recommendation
+
+REQUIREMENTS_COMPLETE: YES or NO
+
+Keep it concise and specific.
+"""
+
+    GAP_ANALYSIS_TEMPLATE = """{few_shot_examples}
+
+Analyze this JIRA ticket:
+
+**Ticket**: {issue_key}
 **Summary**: {summary}
-**Description**:
-{description}
-
-**Additional Context**:
-- **Priority**: {priority}
-- **Labels**: {labels}
-- **Components**: {components}
-- **Reporter**: {reporter}
-- **Assignee**: {assignee}
-
----
-
-## Analysis Required
-
-Please analyze this ticket for gaps in these categories:
-
-### 1. Functional Requirements
-- What exactly should happen? (business rules, workflows, processes)
-- Who can perform this action? (user roles, permissions)
-- What are the success criteria? (acceptance criteria)
-- Are all user scenarios covered?
-
-### 2. Technical Requirements
-- Which components/services are involved?
-- What API endpoints are needed?
-- Database schema changes?
-- Third-party integrations?
-- Performance requirements?
-
-### 3. Data Requirements
-- Input data structure and format?
-- Output data format and structure?
-- Validation rules?
-- Data source/storage location?
-- Data migration needs?
-
-### 4. Edge Cases & Error Handling
-- What happens if X fails?
-- How to handle null/empty/invalid data?
-- Boundary conditions?
-- Race conditions?
-- Transaction failures?
-- Concurrent operations?
-
-### 5. Dependencies & Integration
-- External APIs or services needed?
-- Authentication mechanisms?
-- Dependent tickets/features?
-- Cross-team coordination?
-
-### 6. Security & Compliance
-- Access control and permissions?
-- Data privacy requirements?
-- Audit logging needed?
-- Compliance standards (GDPR, SOC2, HIPAA)?
-- Sensitive data handling?
-
-### 7. Testing & Verification
-- How to verify this works correctly?
-- What are key test scenarios?
-- Performance benchmarks?
-- UAT criteria?
-
----
-
-**Provide your analysis in the structured format below:**
-"""
-
-    # Output template for structured gap analysis
-    OUTPUT_TEMPLATE = """## 🤖 ReqClarify Agent - Requirement Gap Analysis
-
-**Analyzed**: {timestamp}
-**Issue**: {issue_key}
-**Status**: Returned for Clarification
-
----
-
-### 📌 Missing Requirements
-
-#### 🔴 Critical Gaps
-{critical_gaps}
-
-#### 🟡 High Priority Gaps
-{high_priority_gaps}
-
-#### 🟠 Medium Priority Gaps
-{medium_priority_gaps}
-
-#### 🟢 Low Priority / Nice to Have
-{low_priority_gaps}
-
----
-
-### 💬 Questions for Business Analyst
-
-**Clarifying Questions:**
-{questions}
-
----
-
-### 🚀 Developer Quick-Start Notes
-
-**What's Clear** ✅:
-{clear_items}
-
-**Before You Start** ⚠️:
-{before_start_items}
-
-**Recommended Approach**:
-1. {approach_step_1}
-2. {approach_step_2}
-3. {approach_step_3}
-
-**Things to Watch** ⚠️:
-{watch_items}
-
-**Technical Considerations**:
-{technical_considerations}
-
----
-
-*This analysis was generated by ReqClarify Agent (powered by Llama 3.3 70B).
-Please address the questions above and update the requirements before development begins.*
-
----
-"""
-
-    # Simplified prompt for quick analysis
-    QUICK_ANALYSIS_PROMPT = """Quick review this JIRA ticket:
-
-**{issue_key}: {summary}
 
 {description}
 
-Identify the top 3-5 most critical gaps or missing requirements.
-Be brief and actionable.
+**Context**: Priority={priority}, Labels={labels}, Components={components}
 
-Format:
-1. **[Category]**: Gap description
-   - Question: What needs clarification?
-   - Impact: Why this matters
-"""
-
-    # Comment template for posting analysis to JIRA
-    JIRA_COMMENT_WRAPPER = """{h_separator}
-
-{analysis_body}
-
-{h_separator}
-*ReqClarify Agent v{version} | Analyzed with Llama 3.3 70B*
+Focus on what developers need before starting work.
 """
 
     @staticmethod
@@ -214,25 +192,13 @@ Format:
         labels: List[str],
         components: List[str],
         reporter: str,
-        assignee: str
+        assignee: str,
+        use_few_shot: bool = True
     ) -> str:
-        """
-        Format the user prompt with ticket data
+        few_shot_examples = Prompts.FEW_SHOT_EXAMPLES if use_few_shot else ""
 
-        Args:
-            issue_key: JIRA issue key
-            summary: Issue summary
-            description: Issue description
-            priority: Issue priority
-            labels: Issue labels
-            components: Issue components
-            reporter: Issue reporter
-            assignee: Issue assignee
-
-        Returns:
-            Formatted prompt string
-        """
         return Prompts.GAP_ANALYSIS_TEMPLATE.format(
+            few_shot_examples=few_shot_examples,
             issue_key=issue_key,
             summary=summary,
             description=description or "No description provided.",
@@ -249,36 +215,106 @@ Format:
         analysis_text: str,
         timestamp: str
     ) -> str:
+        sections = Prompts._parse_flat(analysis_text)
+
+        output = []
+        output.append(f"h3. Requirement Analysis\n")
+        output.append(f"Ticket: {issue_key}  |  Analyzed: {timestamp}\n")
+        output.append("\n---\n")
+
+        if sections['action_items']:
+            output.append("\nh3. Action Items\n")
+            for item in sections['action_items'][:10]:
+                output.append(f"- {item}\n")
+
+        if sections['questions']:
+            output.append("\nh3. Questions\n")
+            for q in sections['questions'][:10]:
+                output.append(f"- {q}\n")
+
+        if sections['recommendations']:
+            output.append("\nh3. Recommendations\n")
+            for rec in sections['recommendations'][:8]:
+                output.append(f"- {rec}\n")
+
+        return ''.join(output)
+
+    @staticmethod
+    def _parse_flat(text: str) -> Dict[str, List[str]]:
+        sections = {
+            'action_items': [],
+            'questions': [],
+            'recommendations': []
+        }
+
+        lines = text.split('\n')
+        current_section = 'recommendations'
+
+        for line in lines:
+            line = line.rstrip()
+
+            if 'REQUIREMENTS_COMPLETE:' in line.upper():
+                continue
+
+            stripped = line.strip()
+            if not stripped:
+                continue
+
+            line_lower = stripped.lower()
+
+            if 'action item' in line_lower:
+                current_section = 'action_items'
+                continue
+            elif 'question' in line_lower and 'section' not in line_lower:
+                current_section = 'questions'
+                continue
+            elif 'recommendation' in line_lower:
+                current_section = 'recommendations'
+                continue
+
+            content = Prompts._clean_line(stripped)
+            if content:
+                sections[current_section].append(content)
+
+        return sections
+
+    @staticmethod
+    def _clean_line(line: str) -> str:
+        line = line.strip()
+
+        if line.startswith('###'):
+            return None
+
+        line = re.sub(r'^[\*\•\-]\s*', '', line)
+        line = re.sub(r'^\d+[\.\)]\s+', '', line)
+        line = re.sub(r'^[a-hA-H][\.\)]\s+', '', line)
+        line = re.sub(r'^(i|ii|iii|iv|v)[\.\)]\s+', '', line, flags=re.IGNORECASE)
+        line = re.sub(r'\*\*', '', line)
+        line = re.sub(r'\s+', ' ', line).strip()
+
+        return line if len(line) > 5 else None
+
+    @staticmethod
+    def compare_analysis_quality(draft: str, refined: str) -> dict:
         """
-        Format LLM analysis output for JIRA comment
+        Compare draft and refined analysis to measure improvement.
 
         Args:
-            issue_key: JIRA issue key
-            analysis_text: Analysis from LLM
-            timestamp: Analysis timestamp
+            draft: Draft analysis text
+            refined: Refined analysis text
 
         Returns:
-            Formatted comment body
+            dict with metrics: items_added, items_refined, verification_tags_added,
+                              draft_length, refined_length
         """
-        # Check if LLM already provided structured output
-        if "## 🤖" in analysis_text or "📌" in analysis_text:
-            # LLM followed our format
-            return analysis_text
+        draft_items = len(re.findall(r'^\s*-\s+', draft, re.MULTILINE))
+        refined_items = len(re.findall(r'^\s*-\s+', refined, re.MULTILINE))
+        unverified_count = refined.count('[UNVERIFIED]')
 
-        # Otherwise wrap it
-        return Prompts.OUTPUT_TEMPLATE.format(
-            timestamp=timestamp,
-            issue_key=issue_key,
-            critical_gaps="See analysis below",
-            high_priority_gaps="",
-            medium_priority_gaps="",
-            low_priority_gaps="",
-            questions="",
-            clear_items="",
-            before_start_items="",
-            approach_step_1="",
-            approach_step_2="",
-            approach_step_3="",
-            watch_items="",
-            technical_considerations=analysis_text
-        )
+        return {
+            'items_added': refined_items - draft_items,
+            'items_refined': draft_items,
+            'verification_tags_added': unverified_count,
+            'draft_length': len(draft),
+            'refined_length': len(refined)
+        }

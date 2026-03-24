@@ -19,9 +19,9 @@ The utility uses the same JIRA instance as the main project:
 
 | Setting | Value |
 |---------|-------|
-| JIRA Instance | https://mtechproj1304.atlassian.net |
+| JIRA Instance | https://your-domain.atlassian.net |
 | Project Key | KAN |
-| Email | mtechproj1304@gmail.com |
+| Email | your-email@example.com |
 
 ## Setup
 
@@ -37,9 +37,9 @@ pip install -r requirements.txt
 The `.env` file is pre-configured with the project's JIRA credentials:
 
 ```env
-JIRA_INSTANCE=https://mtechproj1304.atlassian.net
-JIRA_EMAIL=mtechproj1304@gmail.com
-JIRA_API_TOKEN=ATATT3xFfGF0HIx2v0YIQNAQN6pdTnQT3nQ3FBBRexWlsnepIQg3kZ69oGIXCFq231tU2EuDZYAJzCCMMHZKH3rvfIW3chokBR3JkA_U8AlBdpwX4xaSzx_1wLXsOmwV2_U1M92aC-Nvt1DeNz30x0klXnmGBCIpJnM_Up-Avph4s_mZYznv7KE=224C8AD1
+JIRA_INSTANCE=https://your-domain.atlassian.net
+JIRA_EMAIL=your-email@example.com
+JIRA_API_TOKEN=your-api-token-here
 JIRA_PROJECT_KEY=KAN
 DEFAULT_ISSUE_TYPE=Task
 DEFAULT_PRIORITY=Medium
@@ -164,7 +164,7 @@ After running, a `creation_results.json` file is created:
     {
       "key": "KAN-123",
       "summary": "Implement User Authentication System",
-      "url": "https://mtechproj1304.atlassian.net/browse/KAN-123"
+      "url": "https://your-domain.atlassian.net/browse/KAN-123"
     }
   ]
 }

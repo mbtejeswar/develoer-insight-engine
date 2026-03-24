@@ -105,21 +105,26 @@ class JiraClient:
         jql: str,
         fields: str = None,
         start_at: int = 0,
-        max_results: int = 50
+        max_results: int = 50,
+        next_page_token: str = None
     ) -> Dict[str, Any]:
         """
         Search for issues using JQL
 
-        IMPORTANT: The new /rest/api/3/search/jql API REQUIRES the 'fields' parameter!
+        IMPORTANT: The new /rest/api/3/search/jql API uses nextPageToken for pagination!
 
         Args:
             jql: JQL query string
             fields: Comma-separated list of fields to return
-            start_at: Starting index
-            max_results: Maximum results to return
+            start_at: DEPRECATED - Starting index (kept for backward compatibility)
+            max_results: Maximum results to return per page
+            next_page_token: Token from previous page's nextPageToken for pagination
 
         Returns:
-            Dictionary with search results
+            Dictionary with search results including:
+            - issues: list of issues
+            - nextPageToken: token for next page (None if isLast=True)
+            - isLast: whether this is the last page
         """
         logger.debug(f"Searching with JQL: {jql}")
 
@@ -131,15 +136,17 @@ class JiraClient:
                 fields = "summary,description,status,priority,labels,components,reporter,assignee,issuetype,created,issuelinks"
 
             # Build request body for the new JQL search API
-            # NOTE: The API has specific requirements - we'll use minimal params
             body = {
                 "jql": jql,
                 "maxResults": max_results,
                 "fields": [f.strip() for f in fields.split(",")]
             }
 
-            # Only add startAt if it's non-zero (API might not accept 0)
-            if start_at > 0:
+            # Use nextPageToken for pagination if provided (new API format)
+            if next_page_token:
+                body["nextPageToken"] = next_page_token
+            # Otherwise fall back to startAt for backward compatibility (if > 0)
+            elif start_at > 0:
                 body["startAt"] = start_at
 
             # Make POST request directly using requests (bypass atlassian library)
@@ -164,16 +171,231 @@ class JiraClient:
 
             result = response.json()
 
-            # Return in expected format
+            # Return in expected format - include new pagination fields
             return {
                 "issues": result.get("issues", []),
-                "total": result.get("total", 0),
+                "total": result.get("total", 0),  # Deprecated field, kept for backward compatibility
                 "startAt": start_at,
-                "maxResults": max_results
+                "maxResults": max_results,
+                "nextPageToken": result.get("nextPageToken"),  # New pagination
+                "isLast": result.get("isLast", False)  # New pagination
             }
         except Exception as exc:
             logger.error(f"Search failed: {exc}")
             raise Exception(f"JQL search failed: {exc}") from exc
+
+    def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
+        """
+        Get JIRA user account ID by email address.
+
+        Args:
+            email: User email address
+
+        Returns:
+            Dictionary with user data including accountId, or None if not found
+
+        Raises:
+            Exception: If user lookup fails
+        """
+        logger.info(f"Looking up user by email: {email}")
+
+        try:
+            import requests
+
+            # Use JIRA REST API to find user by email
+            url = f"{self.base_url}/rest/api/3/user/search"
+            headers = {
+                "Accept": "application/json"
+            }
+            params = {
+                "query": email
+            }
+
+            response = requests.get(
+                url,
+                params=params,
+                headers=headers,
+                auth=(self.email, self.api_token),
+                timeout=30
+            )
+
+            if response.status_code == 200:
+                users = response.json()
+                if users and len(users) > 0:
+                    # Find exact match by email
+                    for user in users:
+                        if user.get("emailAddress", "").lower() == email.lower():
+                            logger.info(f"Found user: {user.get('displayName')} ({user.get('accountId')})")
+                            return user
+                    # If no exact match, return first result
+                    user = users[0]
+                    logger.info(f"Found user (partial match): {user.get('displayName')} ({user.get('accountId')})")
+                    return user
+                else:
+                    logger.warning(f"No user found with email: {email}")
+                    return None
+            else:
+                logger.error(f"Failed to lookup user: {response.status_code} - {response.text[:200]}")
+                return None
+
+        except Exception as exc:
+            logger.error(f"Failed to lookup user {email}: {exc}")
+            raise
+
+    def assign_ticket(self, issue_key: str, assignee_email: str) -> Dict[str, Any]:
+        """
+        Assign a JIRA ticket to a user.
+
+        Args:
+            issue_key: JIRA issue key (e.g., "KAN-1")
+            assignee_email: Email address of the user to assign to
+
+        Returns:
+            Dictionary with assignment result
+
+        Raises:
+            Exception: If assignment fails
+        """
+        logger.info(f"Assigning ticket {issue_key} to {assignee_email}")
+
+        try:
+            # Get user account ID from email
+            user = self.get_user_by_email(assignee_email)
+            if user is None:
+                raise Exception(f"User not found with email: {assignee_email}")
+
+            account_id = user.get("accountId")
+
+            # Use JIRA REST API to assign ticket
+            import requests
+
+            url = f"{self.base_url}/rest/api/3/issue/{issue_key}/assignee"
+            headers = {
+                "Accept": "application/json",
+                "Content-Type": "application/json"
+            }
+            payload = {
+                "accountId": account_id
+            }
+
+            response = requests.put(
+                url,
+                json=payload,
+                headers=headers,
+                auth=(self.email, self.api_token),
+                timeout=30
+            )
+
+            if response.status_code == 204:  # No content = success
+                logger.info(f"Successfully assigned {issue_key} to {assignee_email}")
+                return {
+                    "success": True,
+                    "issue_key": issue_key,
+                    "assignee": assignee_email,
+                    "account_id": account_id
+                }
+            else:
+                error_msg = f"Assignment failed: {response.status_code} - {response.text[:200]}"
+                logger.error(error_msg)
+                raise Exception(error_msg)
+
+        except Exception as exc:
+            logger.error(f"Failed to assign {issue_key} to {assignee_email}: {exc}")
+            raise
+
+    def get_available_transitions(self, issue_key: str) -> List[Dict[str, Any]]:
+        """
+        Get available workflow transitions for a ticket.
+
+        Args:
+            issue_key: JIRA issue key
+
+        Returns:
+            List of available transition dictionaries
+
+        Raises:
+            Exception: If transition lookup fails
+        """
+        logger.info(f"Getting available transitions for {issue_key}")
+
+        try:
+            transitions = self.jira.get_transitions(issue_key)
+            logger.info(f"Found {len(transitions)} available transitions for {issue_key}")
+            return transitions
+        except Exception as exc:
+            logger.error(f"Failed to get transitions for {issue_key}: {exc}")
+            raise
+
+    def transition_ticket(self, issue_key: str, transition_name: str) -> Dict[str, Any]:
+        """
+        Transition a ticket to a new status.
+
+        Args:
+            issue_key: JIRA issue key
+            transition_name: Name of the transition (e.g., "In Progress", "To Do")
+
+        Returns:
+            Dictionary with transition result
+
+        Raises:
+            Exception: If transition fails
+        """
+        logger.info(f"Transitioning ticket {issue_key} to '{transition_name}'")
+
+        try:
+            import requests
+
+            # First, find the transition ID
+            transitions = self.get_available_transitions(issue_key)
+
+            transition_id = None
+            for transition in transitions:
+                if transition.get("name", "").lower() == transition_name.lower():
+                    transition_id = transition.get("id")
+                    break
+
+            if transition_id is None:
+                available = [t.get("name") for t in transitions]
+                raise Exception(
+                    f"Transition '{transition_name}' not found. "
+                    f"Available transitions: {', '.join(available)}"
+                )
+
+            # Execute the transition
+            url = f"{self.base_url}/rest/api/3/issue/{issue_key}/transitions"
+            headers = {
+                "Accept": "application/json",
+                "Content-Type": "application/json"
+            }
+            payload = {
+                "transition": {
+                    "id": transition_id
+                }
+            }
+
+            response = requests.post(
+                url,
+                json=payload,
+                headers=headers,
+                auth=(self.email, self.api_token),
+                timeout=30
+            )
+
+            if response.status_code == 204:  # No content = success
+                logger.info(f"Successfully transitioned {issue_key} to '{transition_name}'")
+                return {
+                    "success": True,
+                    "issue_key": issue_key,
+                    "transition": transition_name
+                }
+            else:
+                error_msg = f"Transition failed: {response.status_code} - {response.text[:200]}"
+                logger.error(error_msg)
+                raise Exception(error_msg)
+
+        except Exception as exc:
+            logger.error(f"Failed to transition {issue_key} to '{transition_name}': {exc}")
+            raise
 
     def test_connection(self) -> bool:
         """
@@ -191,6 +413,64 @@ class JiraClient:
         except Exception as exc:
             logger.error(f"JIRA connection test failed: {exc}")
             return False
+
+
+    def update_labels(self, issue_key: str, labels: List[str]) -> bool:
+        """Update labels on a JIRA issue via REST API."""
+        import requests
+        try:
+            url = f"{self.base_url}/rest/api/3/issue/{issue_key}"
+            resp = requests.put(
+                url,
+                json={"fields": {"labels": labels}},
+                headers={"Accept": "application/json", "Content-Type": "application/json"},
+                auth=(self.email, self.api_token),
+                timeout=30,
+            )
+            if resp.status_code in (200, 204):
+                logger.info(f"Labels updated for {issue_key}: {labels}")
+                return True
+            logger.warning(f"Label update returned {resp.status_code} for {issue_key}: {resp.text[:200]}")
+            return False
+        except Exception as exc:
+            logger.warning(f"Label update failed for {issue_key}: {exc}")
+            return False
+
+    def get_labels(self, issue_key: str) -> List[str]:
+        """Return current labels for a JIRA issue."""
+        try:
+            data = self.get_issue(issue_key)
+            return data.get("fields", {}).get("labels", [])
+        except Exception:
+            return []
+
+    def create_issue(self, fields: Dict[str, Any]) -> Dict[str, Any]:
+        """Create a new JIRA issue and return its key and id."""
+        import requests
+        try:
+            url = f"{self.base_url}/rest/api/3/issue"
+            resp = requests.post(
+                url,
+                json={"fields": fields},
+                headers={"Accept": "application/json", "Content-Type": "application/json"},
+                auth=(self.email, self.api_token),
+                timeout=30,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+            logger.info(f"Created issue {data.get('key')}")
+            # Return object with .key attribute for compatibility
+            return _IssueRef(data.get("key"), data.get("id"))
+        except Exception as exc:
+            logger.error(f"create_issue failed: {exc}")
+            raise
+
+
+class _IssueRef:
+    """Minimal issue reference returned by create_issue."""
+    def __init__(self, key: str, id: str):
+        self.key = key
+        self.id = id
 
 
 # Global JIRA client instance (lazy loaded)

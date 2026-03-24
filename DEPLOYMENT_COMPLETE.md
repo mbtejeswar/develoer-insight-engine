@@ -79,7 +79,7 @@ The Developer Insight Engine is **fully deployed and operational** with all thre
 ## 🔌 Integration Points
 
 ### JIRA Connection
-- **Instance**: https://mtechproj.atlassian.net
+- **Instance**: https://your-domain.atlassian.net
 - **Project**: MTECHPROJ
 - **Status**: ✅ Connected and operational
 - **Webhook**: Configured to trigger on status = "To Do"
@@ -171,7 +171,7 @@ curl -X POST http://localhost:8000/feedback/gap \
 
 ### Environment Variables (.env)
 ```bash
-JIRA_INSTANCE=https://mtechproj.atlassian.net
+JIRA_INSTANCE=https://your-domain.atlassian.net
 JIRA_PROJECT_KEY=MTECHPROJ
 JIRA_EMAIL=your-email@example.com
 JIRA_API_TOKEN=your-api-token
@@ -197,7 +197,7 @@ state/
 
 ## 🎓 Unique Academic Contributions
 
-This M.Tech project introduces novel innovations:
+This project introduces novel innovations:
 
 1. **Multi-Module Integration**
    - First system combining RARA + GNN + JiraMatch + Online LTR
@@ -295,7 +295,7 @@ The Developer Insight Engine v2.0.0-research is **fully operational** and ready 
 - ✅ **Continuous learning** from human feedback
 - ✅ **Knowledge reuse** across resolved tickets
 
-All three modules are integrated, tested, and working. The system successfully combines cutting-edge AI research with practical software development needs, making it an excellent M.Tech project that bridges academic research with real-world application.
+All three modules are integrated, tested, and working. The system successfully combines cutting-edge AI research with practical software development needs, making it an excellent project that bridges academic research with real-world application.
 
 ---
 

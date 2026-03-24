@@ -239,7 +239,7 @@ curl -X POST https://developer-insight-engine.onrender.com/feedback/gap \
 | Starter | $7 | ∞ | 512MB | 1GB |
 | Standard | $25 | ∞ | 2GB | 10GB |
 
-**For M.Tech demo**: Free tier is sufficient!
+**For demo**: Free tier is sufficient!
 
 ---
 
@@ -269,7 +269,7 @@ healthcheckTimeout = 300
 
 ---
 
-## 🎓 For M.Tech Presentation
+## For Presentation
 
 1. **Screenshot** deployed app at `.onrender.com` URL
 2. **Demo** live gap analysis

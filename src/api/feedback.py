@@ -27,8 +27,6 @@ Academic Reference
 ------------------
 [1] Christiano, P., et al. (2017). Deep reinforcement learning from human
     preferences. NeurIPS 2017. https://arxiv.org/abs/1706.03741
-
-Author: Research Enhancement Layer — M.Tech Project
 """
 
 from __future__ import annotations

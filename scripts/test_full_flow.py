@@ -70,7 +70,7 @@ webhook_payload = {
     "issue": {
         "id": "12345",
         "key": "KAN-1",
-        "self": "https://mtechproj1304.atlassian.net/rest/api/3/issue/12345"
+        "self": "https://your-domain.atlassian.net/rest/api/3/issue/12345"
     },
     "transition": {
         "from": {"name": "In Progress"},

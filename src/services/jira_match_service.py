@@ -1,74 +1,3 @@
-"""
-JiraMatch Service — Knowledge Reuse Assistant
-==============================================
-
-JiraMatch is Module 3 of the Developer Insight Engine. It treats the
-organization's historical resolved JIRA tickets as a living knowledge base,
-surfacing semantically similar past issues when a developer is working on
-something new.
-
-Problem it solves (from the paper)
------------------------------------
-- Teams repeatedly solve similar problems from scratch
-- New developers face long learning curves
-- Years of resolved tickets exist but are rarely reused systematically
-- Traditional search fails to retrieve semantically relevant artifacts
-
-What it does
-------------
-Given a new JIRA ticket (or free-text query), JiraMatch:
-  1. Retrieves the top-K most semantically similar RESOLVED/DONE tickets
-     from the knowledge base using hybrid dense+sparse retrieval (reusing
-     the same RARA infrastructure already in the codebase).
-  2. For each result, returns:
-     - The ticket key, summary, status
-     - Similarity score
-     - How the ticket was resolved (resolution text + solution summary)
-     - An LLM-generated 2-3 sentence summary of the approach used
-  3. Optionally generates a cross-cutting "pattern summary" across all
-     results, telling the developer what common approaches apply.
-
-How it differs from RARA
-------------------------
-RARA is an INTERNAL component — it feeds evidence into the LLM prompt
-to improve gap analysis quality. Developers never see RARA directly.
-
-JiraMatch is an EXTERNAL developer-facing feature:
-  - Developers actively query it when starting a new ticket
-  - It surfaces SOLUTIONS (how things were fixed), not just similar text
-  - It uses a SEPARATE ChromaDB collection of resolved-only tickets
-    with resolution text stored as metadata
-  - Results are returned as a structured API response, not injected into prompts
-
-Architecture
-------------
-Query (issue_key or text)
-    ↓
-JiraMatchService.find_similar()
-    ↓
-JiraMatchStore.retrieve()          ← resolved-only ChromaDB collection
-    ↓
-FeedbackManager.rerank()           ← reuse existing LTR weights
-    ↓
-LLM.invoke() [optional]            ← summarize how each was solved
-    ↓
-Response: List[JiraMatchResult]
-
-Academic References
--------------------
-[1] Patel, S., Rao, J., & Singh, G. (2022). Semantic Issue Retrieval in
-    Software Repositories Using Embedding Models. Empirical Software
-    Engineering, 27(4), 89-104.
-
-[2] Baqar, M. (2025). RAG4Tickets: AI-Powered Ticket Resolution via
-    Retrieval-Augmented Generation on JIRA and GitHub Data. arXiv:2510.xxxxx
-
-[3] Reimers, N., & Gurevych, I. (2019). Sentence-BERT: Sentence Embeddings
-    using Siamese BERT-Networks. EMNLP 2019.
-
-Author: Developer Insight Engine — M.Tech Project
-"""
-
 from __future__ import annotations
 
 import logging
@@ -83,49 +12,13 @@ from utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# How many similar tickets to retrieve before reranking
 FETCH_K_MULTIPLIER = 3
-# How many results to return to the developer after reranking
 DEFAULT_TOP_K = 5
-# Whether to call LLM to generate solution summaries (can disable for speed)
 DEFAULT_SUMMARIZE = True
 
 
-# ─────────────────────────────────────────────────────────────
-#  Result data structure
-# ─────────────────────────────────────────────────────────────
-
 @dataclass
 class JiraMatchResult:
-    """
-    A single similar resolved ticket returned by JiraMatch.
-
-    Fields
-    ------
-    issue_key : str
-        JIRA ticket key (e.g. "KAN-12").
-    summary : str
-        Ticket title/summary.
-    similarity_score : float
-        Relevance score (0-1). Higher = more similar to the query.
-    status : str
-        Ticket status at time of indexing (e.g. "Done", "Resolved").
-    resolution_text : str
-        Raw resolution field from JIRA, if available.
-    solution_summary : str
-        LLM-generated 2-3 sentence description of how this was solved.
-        Empty if summarization is disabled.
-    priority : str
-        Ticket priority (High/Medium/Low).
-    components : str
-        Components this ticket touched.
-    labels : str
-        JIRA labels.
-    created_date : str
-        When the ticket was created.
-    resolution_date : str
-        When the ticket was resolved.
-    """
     issue_key: str
     summary: str
     similarity_score: float
@@ -154,23 +47,7 @@ class JiraMatchResult:
         }
 
 
-# ─────────────────────────────────────────────────────────────
-#  JiraMatch Service
-# ─────────────────────────────────────────────────────────────
-
 class JiraMatchService:
-    """
-    Knowledge Reuse Assistant — finds similar resolved JIRA tickets.
-
-    Parameters
-    ----------
-    top_k : int
-        Number of similar tickets to return.
-    summarize : bool
-        Whether to call the LLM to generate solution summaries.
-        Set False for faster responses when LLM is unavailable.
-    """
-
     def __init__(
         self,
         top_k: int = DEFAULT_TOP_K,
@@ -188,8 +65,6 @@ class JiraMatchService:
             f"top_k={top_k}, summarize={summarize}"
         )
 
-    # ── Main API ─────────────────────────────────────────────
-
     def find_similar(
         self,
         issue_key: Optional[str] = None,
@@ -197,32 +72,9 @@ class JiraMatchService:
         top_k: Optional[int] = None,
         summarize: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        """
-        Find historically similar resolved tickets.
-
-        Accepts either an issue_key (fetches text from JIRA) or raw
-        query_text (used directly). issue_key takes priority.
-
-        Parameters
-        ----------
-        issue_key : str, optional
-            JIRA ticket key to find similar resolved tickets for.
-        query_text : str, optional
-            Free-text query (e.g., "payment timeout handling").
-        top_k : int, optional
-            Override default number of results.
-        summarize : bool, optional
-            Override default summarization flag.
-
-        Returns
-        -------
-        dict with keys:
-            query_issue_key, query_text, total_found, results, pattern_summary
-        """
         k = top_k or self.top_k
         do_summarize = summarize if summarize is not None else self.summarize
 
-        # ── Build query text ──────────────────────────────────
         resolved_query_text = query_text or ""
         resolved_issue_key = issue_key or ""
 
@@ -246,7 +98,6 @@ class JiraMatchService:
                 "error": "No query text provided or could not fetch ticket",
             }
 
-        # ── Check store is seeded ────────────────────────────
         if self.store.count_resolved() == 0:
             logger.warning("[JiraMatch] Knowledge base is empty — run ingest_historical_data.py first")
             return {
@@ -258,12 +109,10 @@ class JiraMatchService:
                 "error": "Knowledge base is empty. Run: python scripts/ingest_historical_data.py",
             }
 
-        # ── Retrieve + rerank ────────────────────────────────
         candidates = self.store.retrieve(
             resolved_query_text,
             top_k=k * FETCH_K_MULTIPLIER,
         )
-        # Remove query ticket itself if in store
         candidates = [c for c in candidates if c["issue_key"] != resolved_issue_key]
 
         if not candidates:
@@ -275,10 +124,8 @@ class JiraMatchService:
                 "pattern_summary": "",
             }
 
-        # Apply LTR reranking (reuse existing feedback weights)
         ranked = self.feedback.rerank(candidates)[:k]
 
-        # ── Build result objects ──────────────────────────────
         results: List[JiraMatchResult] = []
         for candidate in ranked:
             meta = candidate.get("metadata", {})
@@ -296,11 +143,9 @@ class JiraMatchService:
             )
             results.append(result)
 
-        # ── Optional: LLM solution summaries ─────────────────
         if do_summarize and self._llm and results:
             self._add_solution_summaries(results, resolved_query_text)
 
-        # ── Optional: pattern summary across all results ──────
         pattern_summary = ""
         if do_summarize and self._llm and len(results) >= 2:
             pattern_summary = self._generate_pattern_summary(
@@ -328,31 +173,11 @@ class JiraMatchService:
         resolution_date: str = "",
         comments_text: str = "",
     ) -> None:
-        """
-        Index a resolved ticket into the JiraMatch knowledge base.
-
-        Called by the ingestion script for historical tickets, and
-        optionally when a watched ticket transitions to "Done".
-
-        Parameters
-        ----------
-        issue_key : str
-            JIRA ticket key.
-        fields : dict
-            Full JIRA fields dict.
-        resolution_text : str
-            Content of the JIRA 'resolution' field.
-        resolution_date : str
-            ISO timestamp when the ticket was resolved.
-        comments_text : str
-            Concatenated text from JIRA comments (especially last 3-5).
-        """
         query_text = self._build_query_text(fields)
         if not query_text.strip():
             logger.warning(f"[JiraMatch] Skipping {issue_key} — empty text")
             return
 
-        # Build the full solution text (resolution + comments)
         solution_parts = [resolution_text, comments_text]
         solution_text = " ".join(p for p in solution_parts if p).strip()
 
@@ -368,7 +193,7 @@ class JiraMatchService:
             "components": ", ".join(
                 c.get("name", "") for c in components if isinstance(c, dict)
             ),
-            "resolution_text": solution_text[:1000],  # cap for ChromaDB metadata
+            "resolution_text": solution_text[:1000],
             "created_date": str(fields.get("created", "")),
             "resolution_date": resolution_date,
             "is_resolved": "true",
@@ -377,10 +202,7 @@ class JiraMatchService:
         self.store.upsert_resolved(issue_key, query_text, metadata)
         logger.info(f"[JiraMatch] Indexed resolved ticket {issue_key}")
 
-    # ── Internal helpers ──────────────────────────────────────
-
     def _build_query_text(self, fields: Dict[str, Any]) -> str:
-        """Build embeddable text from JIRA fields (same as RARA)."""
         parts = [
             fields.get("summary", ""),
             fields.get("description") or "",
@@ -398,10 +220,6 @@ class JiraMatchService:
         results: List[JiraMatchResult],
         query_text: str,
     ) -> None:
-        """
-        Call LLM to generate a 2-3 sentence solution summary for each result.
-        Mutates results in place. Failures are soft (empty summary).
-        """
         for result in results:
             if not result.resolution_text:
                 result.solution_summary = "No resolution details available."
@@ -429,10 +247,6 @@ class JiraMatchService:
         results: List[JiraMatchResult],
         query_text: str,
     ) -> str:
-        """
-        Call LLM to generate a cross-cutting pattern summary across all results.
-        Returns empty string on failure.
-        """
         try:
             tickets_summary = "\n".join(
                 f"- {r.issue_key}: {r.summary} | Resolution: {r.resolution_text[:150]}"
@@ -458,8 +272,6 @@ class JiraMatchService:
             logger.warning(f"[JiraMatch] Pattern summary failed: {exc}")
             return ""
 
-
-# ── Singleton ──────────────────────────────────────────────────
 
 _jira_match_service: Optional[JiraMatchService] = None
 

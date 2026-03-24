@@ -357,8 +357,8 @@ ChromaDB / FAISS (for smaller deployments)
     "jira": {
       "command": "mcp-jira-server",
       "env": {
-        "JIRA_INSTANCE": "https://mtechproj.atlassian.net",
-        "JIRA_EMAIL": "mtechproj1304@gmail.com",
+        "JIRA_INSTANCE": "https://your-domain.atlassian.net",
+        "JIRA_EMAIL": "your-email@example.com",
         "JIRA_API_TOKEN": "..."
       }
     },

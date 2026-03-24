@@ -35,7 +35,7 @@ If JIRA is accessible locally, use: `http://YOUR-MAC-IP.local:8000/webhook/jira`
 
 ### 3. Register Webhook in JIRA
 
-1. Login to: https://mtechproj1304.atlassian.net
+1. Login to: https://your-domain.atlassian.net
 2. Go to: **Project Settings** → **Webhooks**
 3. Click: **Create webhook**
 4. Enter:
@@ -193,8 +193,8 @@ curl http://localhost:8000/health
 
 ```env
 # JIRA Configuration
-JIRA_INSTANCE=https://mtechproj1304.atlassian.net
-JIRA_EMAIL=mtechproj1304@gmail.com
+JIRA_INSTANCE=https://your-domain.atlassian.net
+JIRA_EMAIL=your-email@example.com
 JIRA_API_TOKEN=your-api-token-here
 JIRA_PROJECT_KEY=KAN
 TRIGGER_STATUS=To Do
